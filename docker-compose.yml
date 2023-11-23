@@ -18,12 +18,15 @@ x-service-volumes: &service_volumes
       target: /app/data/logs
       type: bind
 
+x-build-secrets: &build_secrets
+  ssh:
+    default: ${APP_SSH_AUTH_SOCK-${SSH_AUTH_SOCK:?}}
+
 x-service-build: &service_build
   build:
     context: .
     target: app-prod
-    ssh:
-      default: ${SSH_AUTH_SOCK}
+    <<: [*build_secrets]
 
 x-common-env: &common_env
   ENV: ${ENV:??}

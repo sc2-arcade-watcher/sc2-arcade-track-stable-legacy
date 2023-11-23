@@ -3,23 +3,11 @@ services:
     networks:
       - default
       - dbproxy
-    healthcheck:
-      test: 'redis-cli ping || exit 1'
-      start_period: 5s
-      interval: 10s
-      timeout: 10s
-      retries: 10
 
   mariadb:
     networks:
       - default
       - dbproxy
-    healthcheck:
-      test: 'mysqladmin ping --user=${STARC_SQL_USER-db} --password=${STARC_SQL_PASSWORD-db}'
-      start_period: 10s
-      interval: 10s
-      timeout: 5s
-      retries: 30
 
   datahost:
     networks:
@@ -27,21 +15,17 @@ services:
       - webproxy
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=webproxy"
+      # - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-datahost.rule=Host(`gateway.sc2arcade.com`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-datahost.entrypoints=websecure"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-datahost.tls.certresolver=le-http"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-datahost.tls.certresolver=cf-dns"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-datahost.tls.domains[0].main=sc2arcade.com"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-datahost.tls.domains[0].sans=*.sc2arcade.com"
       - "traefik.http.services.${COMPOSE_PROJECT_NAME:??}-datahost.loadbalancer.server.port=8089"
     stop_grace_period: 20s
-    depends_on:
-      redis: { condition: service_healthy }
-      mariadb: { condition: service_healthy }
 
   dataproc:
     stop_grace_period: 20s
-    depends_on:
-      redis: { condition: service_healthy }
-      mariadb: { condition: service_healthy }
 
   webapi:
     networks:
@@ -49,43 +33,48 @@ services:
       - webproxy
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=webproxy"
+      # - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.rule=Host(`sc2arcade.com`, `www.sc2arcade.com`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.tls.certresolver=cf-dns"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.tls.domains[0].main=sc2arcade.com"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.tls.domains[0].sans=*.sc2arcade.com"
+      - "traefik.http.middlewares.${COMPOSE_PROJECT_NAME:??}-md-strippath.stripprefix.forceslash=false"
+      - "traefik.http.middlewares.${COMPOSE_PROJECT_NAME:??}-md-strippath.stripprefix.prefixes=/api"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.middlewares=www-strip@file,${COMPOSE_PROJECT_NAME:??}-md-strippath@docker,real-ip-cf@file"
+      # api standalone
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.rule=Host(`api.sc2arcade.com`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.certresolver=cf-dns"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.domains[0].main=sc2arcade.com"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.domains[0].sans=*.sc2arcade.com"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.middlewares=real-ip-cf@file"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.rule=Host(`static.sc2arcade.com`)"
+      # static standalone
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.rule=Host(`static.sc2arcade.com`) && (PathPrefix(`/`) || PathPrefix(`/dimg`))"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.certresolver=cf-dns"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.domains[0].main=sc2arcade.com"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.domains[0].sans=*.sc2arcade.com"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.middlewares=real-ip-cf@file"
-    stop_grace_period: 30s
-    depends_on:
-      redis: { condition: service_healthy }
-      mariadb: { condition: service_healthy }
+    stop_grace_period: 20s
 
   drec:
-    stop_grace_period: 45s
-    depends_on:
-      redis: { condition: service_healthy }
-      mariadb: { condition: service_healthy }
+    stop_grace_period: 30s
 
   dsbot:
-    stop_grace_period: 45s
-    depends_on:
-      redis: { condition: service_healthy }
-      mariadb: { condition: service_healthy }
+    stop_grace_period: 40s
 
   btrack:
-    stop_grace_period: 30s
-    depends_on:
-      redis: { condition: service_healthy }
-      mariadb: { condition: service_healthy }
+    stop_grace_period: 40s
 
 networks:
   webproxy:
-    name: webproxy
+    name: ${NET_WEBPROXY_NAME:?}
     external: true
 
   dbproxy:
-    name: dbproxy
+    name: ${NET_DBPROXY_NAME:?}
     external: true

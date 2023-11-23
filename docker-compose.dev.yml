@@ -39,7 +39,7 @@ services:
       - webproxy
     labels:
       - "traefik.enable=true"
-      - "traefik.docker.network=webproxy"
+      # - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.rule=Host(`api-sc2arcade.site.localhost`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls=true"
@@ -66,9 +66,9 @@ services:
 
 networks:
   webproxy:
-    name: webproxy
+    name: ${NET_WEBPROXY_NAME:?}
     external: true
 
   dbproxy:
-    name: dbproxy
+    name: ${NET_DBPROXY_NAME:?}
     external: true
