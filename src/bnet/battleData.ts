@@ -351,11 +351,31 @@ export class BattleMatchEntryMapper {
                 continue;
             }
 
-            const matchedMapsRegional = Array.from(bnetIdMap.values())
+            let matchedMapsRegional = Array.from(bnetIdMap.values())
                 .map(x => x.maps)
                 .flat(1)
                 .filter(x => x.regionId === reqRegionId)
             ;
+
+            // "Nephor 1" :: mapId=1/255100
+            if (matchedMapsRegional.length >= 2 && entryMapNamesUnique.length >= 3) {
+                const sortedMatchedMapsRegional = matchedMapsRegional.map((entry) => {
+                    const score = entry.locales.filter(x => entryMapNamesUnique.findIndex(v => v === x.originalName) !== -1).length;
+                    return {
+                        entry: entry,
+                        score: score,
+                    };
+                }).sort((a, b) => a.score - b.score).reverse();
+
+                if (
+                    sortedMatchedMapsRegional[0].score > sortedMatchedMapsRegional[1].score &&
+                    sortedMatchedMapsRegional[0].score >= entryMapNamesUnique.length
+                ) {
+                    logger.verbose(`experimental map match srcLen=${bSrcs.length} mapId=${sortedMatchedMapsRegional[0].entry.regionId}/${sortedMatchedMapsRegional[0].entry.mapId} locales=${JSON.stringify(sortedMatchedMapsRegional[0].entry.locales)}`);
+                    matchedMapsRegional = [sortedMatchedMapsRegional[0].entry];
+                }
+            }
+
             if (matchedMapsRegional.length === 1) {
                 const matchedMap = matchedMapsRegional[0];
                 const mapMainLocale = matchedMap.locales.find(x => x.isMain);
