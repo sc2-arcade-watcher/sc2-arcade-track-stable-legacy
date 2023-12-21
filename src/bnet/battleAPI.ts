@@ -2,6 +2,7 @@ import * as qs from 'querystring';
 import * as fs from 'fs-extra';
 import * as http from 'http';
 import * as https from 'https';
+import * as pThrottle from 'p-throttle';
 import Axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosTransformer } from 'axios';
 import applyCaseMiddleware from 'axios-case-converter';
 import * as snakecaseKeys from 'snakecase-keys';
@@ -67,13 +68,15 @@ abstract class BattleAPIBase {
 
     protected createAxios() {
         return Axios.create(Object.assign<AxiosRequestConfig, AxiosRequestConfig>({
-            timeout: 40000,
+            timeout: 20000,
             baseURL: gatewayURL(this.mConfig.client.gateway.general, this.mConfig.client.region),
             httpAgent: new http.Agent({
-                keepAlive: true,
+                keepAlive: false,
+                maxSockets: 20,
             }),
             httpsAgent: new https.Agent({
-                keepAlive: true,
+                keepAlive: false,
+                maxSockets: 20,
             }),
             headers: {
                 'Accept-Encoding': 'gzip',
@@ -329,6 +332,7 @@ let battleTokenRefreshEvent: TypedEvent<string> = void 0;
 export class BattleAPI {
     public readonly oauth: BattleOAuth;
     public readonly sc2: BattleSC2;
+    protected readonly throttle: <Argument extends readonly unknown[], ReturnValue>(function_: () => ReturnValue) => pThrottle.ThrottledFunction<Argument, ReturnValue>;
 
     constructor(config: Partial<BattleAPIClientConfig> = {}) {
         const modConfig: BattleAPIModuleConfig = {
@@ -336,50 +340,77 @@ export class BattleAPI {
             axios: {
             },
         };
+        this.throttle = pThrottle({
+            limit: config.gateway.sc2 == 'starcraft2.blizzard.com/en-us/api' ? 2 : 15,
+            interval: 1500,
+        });
         this.oauth = new BattleOAuth(modConfig);
         this.sc2 = new BattleSC2(modConfig);
+
+        this.sc2.axios.interceptors.request.use(async (config: AxiosRequestConfig) => {
+            return this.throttle((async (config: AxiosRequestConfig) => config).bind(this, config))();
+        });
 
         this.sc2.axios.interceptors.response.use((response) => {
             const retryAttempt = (response.config as any).retryAttempt || null;
             const url = [(response.config.baseURL || ''), '/', this.sc2.axios.getUri(response.config)].join('');
-            logger.debug(`received url=${url} status=${response.status} retry=${retryAttempt}`);
+            logger.verbose(`bAPI received url=${url} status=${response.status} retry=${retryAttempt}`);
             return response;
         }, async (error) => {
             if (isAxiosError(error)) {
                 const url = [(error.config.baseURL || ''), '/', this.sc2.axios.getUri(error.config)].join('');
 
-                if ((error.config as any).retryAttempt && (error.config as any).retryAttempt > 5) {
+                const isWebGateway = error.config.baseURL?.startsWith(gatewayURL('starcraft2.blizzard.com/en-us/api', GameRegionSite.US));
+
+                if ((error.config as any).retryAttempt && (error.config as any).retryAttempt > (isWebGateway ? 7 : 5)) {
                     logger.warn(`exceeded retry limit url=${url} errCode=${error?.code} status=${error?.response?.status}`);
                     throw error;
                 }
                 (error.config as any).retryAttempt = ((error.config as any).retryAttempt ?? 0) + 1;
 
-                if (error?.response?.status === 401) {
-                    logger.verbose(`Battle accessToken expired? request aborted ..`);
-                    const accessToken = await this.refreshToken();
-                    if (!accessToken) {
+                if (isWebGateway) {
+                    if (error?.response?.status === 404) {
+                        await sleep(500 * Math.pow((error.config as any).retryAttempt, 1.05));
+                    }
+                    else if (error?.code === 'ECONNRESET') {
+                        await sleep(1000 * Math.pow((error.config as any).retryAttempt, 1.1));
+                    }
+                    else {
                         throw error;
                     }
-                    error.config.headers['Authorization'] = `Bearer ${accessToken}`;
                 }
-                else if (error?.response?.status === 429) {
-                    await sleep(2500 * Math.pow((error.config as any).retryAttempt, 1.4));
-                }
-                else if (error?.response?.status === 503) {
-                    await sleep(400 * Math.pow((error.config as any).retryAttempt, 1.3));
-                }
-                else if (error?.response?.status === 504) {
-                    await sleep(300 * Math.pow((error.config as any).retryAttempt, 1.1));
-                }
-                else if (error?.code === 'ECONNRESET') {
-                    await sleep(1000 * Math.pow((error.config as any).retryAttempt, 1.4));
-                }
-                // else if (error?.code === 'ECONNABORTED') {
-                //     await sleep(1000 * Math.pow((error.config as any).retryAttempt, 1.4));
-                // }
                 else {
-                    throw error;
+                    if (error?.response?.status === 401) {
+                        logger.verbose(`Battle accessToken expired? request aborted ..`);
+                        const accessToken = await this.refreshToken();
+                        if (!accessToken) {
+                            throw error;
+                        }
+                        error.config.headers['Authorization'] = `Bearer ${accessToken}`;
+                    }
+                    else if (error?.response?.status === 429) {
+                        await sleep(2500 * Math.pow((error.config as any).retryAttempt, 1.4));
+                    }
+                    else if (error?.response?.status === 502) {
+                        await sleep(300 * Math.pow((error.config as any).retryAttempt, 1.1));
+                    }
+                    else if (error?.response?.status === 503) {
+                        await sleep(400 * Math.pow((error.config as any).retryAttempt, 1.3));
+                    }
+                    else if (error?.response?.status === 504) {
+                        await sleep(300 * Math.pow((error.config as any).retryAttempt, 1.1));
+                    }
+                    else if (error?.code === 'ECONNRESET') {
+                        await sleep(1000 * Math.pow((error.config as any).retryAttempt, 1.1));
+                    }
+                    // else if (error?.code === 'ECONNABORTED') {
+                    //     await sleep(1000 * Math.pow((error.config as any).retryAttempt, 1.4));
+                    // }
+                    else {
+                        throw error;
+                    }
                 }
+
                 return this.sc2.axios.request(error.config);
             }
             throw error;

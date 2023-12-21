@@ -11,7 +11,7 @@ import { S2Profile } from '../entity/S2Profile';
 import { S2ProfileBattleTracking } from '../entity/S2ProfileBattleTracking';
 import { S2ProfileMatchMapName } from '../entity/S2ProfileMatchMapName';
 import { TypedEvent, isAxiosError } from '../helpers';
-import { stripIndents } from 'common-tags';
+import { oneLine, stripIndents } from 'common-tags';
 import { subMinutes, differenceInHours } from 'date-fns';
 import { ServiceProcess } from '../proc/process';
 import PQueue from 'p-queue';
@@ -79,6 +79,7 @@ export class BattleProfileUpdater {
                     .getOne()
                 ;
                 if (!s2prof) {
+                    logger.error(`s2prof null`, [inProfile, dateThreshold]);
                     throw new Error('wtf?');
                 }
                 if (!s2prof.battleTracking) {
@@ -310,6 +311,8 @@ interface ProfileRefreshPlan {
         startedAt: Date | null;
         completedAt: Date | null;
         offset: number;
+        totalSize: number;
+        processedRecords: number;
         cycleTimer: NodeJS.Timer | null;
     };
 }
@@ -338,19 +341,25 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
             {
                 name: 'new',
                 qb: this.createQueryNew(),
-                cycleInterval: 60 * 4.5,
+                cycleInterval: 60 * 2.5,
                 priority: 10,
             },
             {
-                name: 'recent',
-                qb: this.createQueryRecent(),
-                cycleInterval: 60 * 130,
-                priority: 10,
+                name: 'recent16h',
+                qb: this.createQueryRecent(1, 14, 6),
+                cycleInterval: 60 * 60 * 3,
+                priority: 6,
+            },
+            {
+                name: 'recent7d',
+                qb: this.createQueryRecent(20, 7 * 24, 50),
+                cycleInterval: 60 * 60 * 16,
+                priority: 7,
             },
             {
                 name: 'stale',
                 qb: this.createQueryStale(),
-                cycleInterval: 60 * 60 * 8,
+                cycleInterval: 60 * 60 * 24,
                 priority: 0,
             },
         ];
@@ -358,7 +367,7 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
 
     protected createQueryNew() {
         const qb = this.conn.getRepository(S2Profile).createQueryBuilder('profile')
-            .innerJoinAndMapOne(
+            .leftJoinAndMapOne(
                 'profile.battleTracking',
                 S2ProfileBattleTracking,
                 'bTrack',
@@ -373,16 +382,20 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
         qb
             .andWhere(stripIndents`(
                 profile.lastOnlineAt IS NOT NULL AND
-                profile.lastOnlineAt > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 10 MINUTE)
+                profile.lastOnlineAt > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 60 MINUTE)
             )`)
             .andWhere(stripIndents`(
-                bTrack.profileInfoUpdatedAt IS NULL
+                bTrack.matchHistoryUpdatedAt IS NULL AND
+                (
+                    bTrack.battleAPIErrorCounter = 0 OR
+                    bTrack.battleAPIErrorCounter IS NULL
+                )
             )`)
         ;
         return qb;
     }
 
-    protected createQueryRecent() {
+    protected createQueryRecent(offlineMin: number, offlineMax: number, updateInterval: number) {
         const qb = this.conn.getRepository(S2Profile).createQueryBuilder('profile')
             .leftJoinAndMapOne(
                 'profile.battleTracking',
@@ -395,25 +408,32 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
             })
             .andWhere('profile.localProfileId > :pkOffset', { pkOffset: 0 })
             .orderBy('profile.localProfileId', 'ASC')
-            .andWhere('profile.lastOnlineAt > DATE_SUB(UTC_TIMESTAMP(), INTERVAL :offlineMax HOUR)', {
-                offlineMax: 24 * 5,
+            .andWhere(oneLine`(
+                profile.lastOnlineAt <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL :offlineMin HOUR) AND
+                profile.lastOnlineAt >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL :offlineMax HOUR)
+            )`, {
+                offlineMin: offlineMin,
+                offlineMax: offlineMax,
             })
             .andWhere(stripIndents`
                 (
-                    bTrack.battleAPIErrorCounter < 2 OR
+                    bTrack.battleAPIErrorCounter IS NULL OR
+                    bTrack.battleAPIErrorCounter = 0 OR
                     bTrack.battleAPIErrorCounter < TIMESTAMPDIFF(
-                        DAY,
-                        IFNULL(bTrack.matchHistoryUpdatedAt, bTrack.battleAPIErrorLast),
+                        HOUR,
+                        IFNULL(bTrack.battleAPIErrorLast, bTrack.matchHistoryUpdatedAt),
                         profile.lastOnlineAt
-                    )
+                    ) / 3
                 )
             `)
             .andWhere(stripIndents`
                 (
                     bTrack.matchHistoryUpdatedAt IS NULL OR
-                    bTrack.matchHistoryUpdatedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 180 MINUTE)
+                    bTrack.matchHistoryUpdatedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL :updateInterval HOUR)
                 )
-            `)
+            `, {
+                updateInterval: updateInterval
+            })
         ;
         return qb;
     }
@@ -429,18 +449,19 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
             .orderBy('bTrack.localProfileId', 'ASC')
             .andWhere('bTrack.localProfileId > :pkOffset', { pkOffset: 0 })
             .andWhere('bTrack.regionId = :regionId', { regionId: this.region })
-            .andWhere('(bTrack.lastMatchAt IS NULL OR bTrack.lastMatchAt <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 DAY))')
+            .andWhere('(bTrack.lastMatchAt IS NULL OR bTrack.lastMatchAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 DAY))')
+            .andWhere('profile.lastOnlineAt IS NOT NULL')
             .andWhere(stripIndents`
                 (
                     bTrack.profileInfoUpdatedAt IS NULL OR
                     bTrack.matchHistoryUpdatedAt IS NULL OR
-                    bTrack.matchHistoryUpdatedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 DAY) OR
+                    bTrack.matchHistoryUpdatedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 90 DAY) OR
                     DATEDIFF(UTC_TIMESTAMP(), bTrack.matchHistoryUpdatedAt) > (DATEDIFF(UTC_TIMESTAMP(), IFNULL(bTrack.lastMatchAt, \'2020-01-01\')) / 3)
                 )
             `)
             .andWhere(stripIndents`(
-                bTrack.battleAPIErrorCounter = 0 OR
-                bTrack.battleAPIErrorCounter < 7 OR
+                bTrack.battleAPIErrorCounter IS NULL OR
+                bTrack.battleAPIErrorCounter <= 0 OR
                 bTrack.battleAPIErrorCounter < (
                     TIMESTAMPDIFF(
                         WEEK,
@@ -456,12 +477,18 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
     protected async fetchData(sPlan: ProfileRefreshPlan) {
         sPlan.qb.setParameter('pkOffset', sPlan.state.offset);
 
-        logger.debug(`Fetching chunk region=${this.region} plan=${sPlan.name} offset=${sPlan.state.offset}`);
+        if (sPlan.state.offset === 0 && sPlan.state.totalSize === 0) {
+            logger.verbose(`Fetching total size region=${this.region} plan=${sPlan.name}`);
+            sPlan.state.totalSize = await sPlan.qb.getCount();
+        }
+
+        logger.verbose(`Fetching chunk region=${this.region} plan=${sPlan.name} offset=${sPlan.state.offset} totalSize=${sPlan.state.totalSize} part=${Math.ceil(sPlan.state.processedRecords / 1000.0) + 1}/${Math.max(1, Math.ceil(sPlan.state.totalSize / 1000.0))}`);
         const results = await sPlan.qb.getMany();
         if (results.length > 0) {
             sPlan.state.offset = results[results.length - 1].localProfileId;
+            sPlan.state.processedRecords += results.length;
         }
-        logger.debug(`Fetched chunk region=${this.region} plan=${sPlan.name} results=${results.length} offset=${sPlan.state.offset}`);
+        logger.verbose(`Fetched chunk region=${this.region} plan=${sPlan.name} offset=${sPlan.state.offset} totalSize=${sPlan.state.totalSize} results=${results.length}`);
 
         return results;
     }
@@ -474,12 +501,14 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
                 startedAt: new Date(),
                 completedAt: null,
                 offset: 0,
+                totalSize: 0,
+                processedRecords: 0,
                 cycleTimer: null,
             };
             logger.verbose(`Cycle started region=${this.region} plan=${sPlan.name}`);
         }
 
-        const qLimit = 5000;
+        const qLimit = 1000;
         sPlan.qb.limit(qLimit);
 
         const results = await this.fetchData(sPlan);
@@ -488,21 +517,17 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
             logger.verbose(`Completed fetching data region=${this.region} plan=${sPlan.name}`);
         }
 
-        const dateThreshold = new Date();
         while (results.length) {
             if (this.isShuttingDown) break;
             const subTasks: Promise<any>[] = [];
-            for (let currItem of results.splice(0, this.queue.concurrency * 4)) {
+            for (let currItem of results.splice(0, this.queue.concurrency * 10)) {
                 if (currItem instanceof S2ProfileBattleTracking) {
                     currItem.profile.battleTracking = currItem;
                     currItem = currItem.profile;
                 }
                 let priority = sPlan.priority;
-                if (currItem.lastOnlineAt && differenceInHours(Date.now(), currItem.lastOnlineAt) < 24) {
-                    priority += currItem.battleTracking.matchHistoryUpdatedAt ? differenceInHours(Date.now(), currItem.battleTracking.matchHistoryUpdatedAt) : 50;
-                }
                 subTasks.push(this.queue.add(async () => {
-                    await this.bProfileUpdater.updateProfileMatches(currItem, dateThreshold);
+                    await this.bProfileUpdater.updateProfileMatches(currItem, sPlan.state.startedAt);
                 }, {
                     priority: priority,
                 }));

@@ -406,7 +406,7 @@ export class BattleMatchEntryMapper {
                     break;
                 }
 
-                logger.debug(
+                logger.verbose(
                     `${profile.nameAndId} couldn't identify map, tdiff=${(tdiffSecs / 3600).toFixed(1)}h`,
                     bSrcs.map(x => [x.locale, x.entries[entryIndex].map, x.entries[entryIndex].date]),
                     Array.from(bnetIdMap.values()).map(x => `${Array.from(x.regions.keys()).join(',')}/${x.mapId}`),
@@ -490,22 +490,25 @@ export class BattleDataUpdater {
         }
     }
 
-    protected getAPIForRegion(regionId: number, preferPublic = false) {
+    protected getAPIForProfile(profile: S2Profile) {
+        const preferPublic: boolean = (
+            profile.battleTracking?.publicGatewaySince !== null &&
+            profile.battleTracking.battleAPIErrorCounter % 13 !== 0
+        );
+
         if (preferPublic) {
             return this.bAPIEntry.pub;
         }
-        switch (regionId) {
+
+        switch (profile.regionId) {
             case GameRegion.US: {
                 return this.bAPIEntry.us;
-                // return this.bAPIEntry.us;
             }
             case GameRegion.EU: {
-                return this.bAPIEntry.pub;
-                // return this.bAPIEntry.eu;
+                return this.bAPIEntry.us;
             }
             case GameRegion.KR: {
-                return this.bAPIEntry.pub;
-                // return this.bAPIEntry.kr;
+                return this.bAPIEntry.kr;
             }
             // case GameRegion.CN: {
             //     return this.bAPIEntry.cn;
@@ -513,7 +516,7 @@ export class BattleDataUpdater {
             //     return this.bAPIEntry.tw;
             // }
             default: {
-                throw new Error(`region ${regionId} not supported`);
+                throw new Error(`region ${profile.regionId} not supported`);
             }
         }
     }
@@ -617,6 +620,7 @@ export class BattleDataUpdater {
             status=${err.response?.status}
             errCounter=${profile.battleTracking.battleAPIErrorCounter}
             errLast=${profile.battleTracking.battleAPIErrorLast?.toISOString()}
+            pubGateway=${profile.battleTracking.publicGatewaySince?.toISOString()}
         `);
 
         if (err.response) {
@@ -646,9 +650,11 @@ export class BattleDataUpdater {
             throw err;
         }
 
-        updatedTrackingData.battleAPIErrorLast = new Date();
-        if (profile.battleTracking.battleAPIErrorCounter > 3) {
-            updatedTrackingData.publicGatewaySince = new Date();
+        if (updatedTrackingData?.battleAPIErrorCounter || profile.battleTracking?.battleAPIErrorCounter) {
+            updatedTrackingData.battleAPIErrorLast = new Date();
+            if (!profile.battleTracking?.publicGatewaySince && profile.battleTracking?.battleAPIErrorCounter > 4) {
+                updatedTrackingData.publicGatewaySince = new Date();
+            }
         }
     }
 
@@ -686,7 +692,7 @@ export class BattleDataUpdater {
         };
 
         try {
-            const bAPI = this.getAPIForRegion(profile.regionId, profile.battleTracking.publicGatewaySince !== null);
+            const bAPI = this.getAPIForProfile(profile);
             const bCurrProfile = (await bAPI.sc2.getProfileMeta(profile)).data;
             const bCurrAvatar = getAvatarIdentifierFromUrl(bCurrProfile.avatarUrl);
 
@@ -732,7 +738,7 @@ export class BattleDataUpdater {
 
         try {
             let bAPI: BattleAPI;
-            bAPI = this.getAPIForRegion(profile.regionId, profile.battleTracking.publicGatewaySince !== null);
+            bAPI = this.getAPIForProfile(profile);
             const tdiff = profile.battleTracking.matchHistoryUpdatedAt ? (
                 (new Date()).getTime() - profile.battleTracking.matchHistoryUpdatedAt.getTime()
             ) / 1000 / 3600.0 : 0;
@@ -823,6 +829,16 @@ export class BattleDataUpdater {
             else if (!bMatchHistoryResult) {
                 // exit early
                 return result;
+            }
+            else {
+                logger.verbose(oneLine`
+                    [${profile.id.toString().padStart(8, ' ')}]
+                    recv=NN
+                    sreq=${bMatchSrcs.length}
+                    tdiff=${tdiff.toFixed(1).padStart(5, '0')}h
+                    int=${typeof result.updatedBattleTracking.matchHistoryIntegritySince === 'undefined' ? 1 : 0}
+                    :: ${profile.nameAndIdPad}
+                `);
             }
 
             result.updatedBattleTracking.matchHistoryUpdatedAt = dateOfRequest;

@@ -2,15 +2,15 @@ import * as orm from 'typeorm';
 import PQueue from 'p-queue';
 import type lruFactory from 'tiny-lru';
 const lru: typeof lruFactory = require('tiny-lru');
-import { GameRegion, GameLobbyStatus, AllGameRegions } from '../common';
+import { GameRegion, GameLobbyStatus, AllGameRegions, realmIdFromLocalProfileId } from '../common';
 import { S2ProfileMatch, S2MatchType } from '../entity/S2ProfileMatch';
 import { S2GameLobbyRepository } from '../repository/S2GameLobbyRepository';
 import { S2GameLobbySlotKind } from '../entity/S2GameLobbySlot';
 import { logger, logIt } from '../logger';
 import { S2Profile } from '../entity/S2Profile';
 import { S2ProfileBattleTracking } from '../entity/S2ProfileBattleTracking';
-import { sleep, TypedEvent } from '../helpers';
-import { addSeconds, differenceInSeconds, differenceInMinutes, addHours, subHours, subSeconds } from 'date-fns';
+import { deepCopy, sleep, TypedEvent } from '../helpers';
+import { addSeconds, differenceInSeconds, differenceInMinutes, differenceInHours, addHours, subHours, subSeconds } from 'date-fns';
 import { S2LobbyMatch, S2LobbyMatchResult } from '../entity/S2LobbyMatch';
 import { S2LobbyMatchProfile } from '../entity/S2LobbyMatchProfile';
 import { S2Map } from '../entity/S2Map';
@@ -20,6 +20,7 @@ import { S2GameLobby } from '../entity/S2GameLobby';
 import { ServiceProcess } from '../proc/process';
 import { AppStorage } from '../entity/AppStorage';
 import { AppStorageRepository } from '../repository/AppStorageRepository';
+import { profileHandle } from './common';
 
 // can actually be more, due to game pauses
 const battleMatchMaxSecs = 3600 * 9;
@@ -81,7 +82,7 @@ export interface BattleMatchTrackerOptions {
 export class BattleMatchTracker {
     bProfileUpdater?: BattleProfileUpdater = void 0;
     protected trackedLobbies = new Map<number, BattleTrackedLobby>();
-    protected trackedPlayers = lru<BattleTrackedPlayer>(10000, 1000 * 3600 * 4);
+    protected trackedPlayers = lru<BattleTrackedPlayer>(20000, 1000 * 3600 * 6);
 
     protected _onLobbyComplete = new TypedEvent<BattleCompletedLobbyPayload>();
     readonly onLobbyComplete = this._onLobbyComplete.on.bind(this._onLobbyComplete);
@@ -146,13 +147,14 @@ export class BattleMatchTracker {
         const cacheKey = getProfileLocalCacheKey(profParams);
         let tPlayer = this.trackedPlayers.get(cacheKey);
         if (!tPlayer) {
-            tPlayer = {
+            tPlayer = Object.assign({
                 matchHistoryUpdatedAt: null,
                 lastMatchAt: null,
                 recentMatches: null,
                 battleAPIErrorLast: null,
                 battleAPIErrorCounter: 0,
-            };
+            });
+
             this.trackedPlayers.set(cacheKey, tPlayer);
         }
 
@@ -163,10 +165,13 @@ export class BattleMatchTracker {
             !tPlayer.matchHistoryUpdatedAt || tPlayer.matchHistoryUpdatedAt < toDate
         ) {
             let updatedMHStatus: BattleTrackedPlayerMHStatus;
-            const lastErrDiffM = differenceInMinutes(Date.now(), tPlayer.battleAPIErrorLast);
-            if (tPlayer.battleAPIErrorCounter > 0 && lastErrDiffM > Math.min(120, Math.pow(tPlayer.battleAPIErrorCounter, 1.5))) {
+            if (
+                tPlayer.battleAPIErrorLast !== null &&
+                differenceInMinutes(new Date(), tPlayer.battleAPIErrorLast) < Math.min(120, 5 + Math.pow(tPlayer.battleAPIErrorCounter, 1.5))
+            ) {
                 // don't even try
-                logger.debug(`aborting getPlayerMatches due to error ratio errCounter=${tPlayer.battleAPIErrorCounter} lastErrDiffM=${lastErrDiffM}`);
+                const tphandle = profileHandle({ regionId: profParams.regionId, ...realmIdFromLocalProfileId(profParams.localProfileId) });
+                logger.verbose(`${tphandle} aborting getPlayerMatches due to error ratio errCounter=${tPlayer.battleAPIErrorCounter} errLast=${tPlayer.battleAPIErrorLast}`);
             }
             else if (this.bProfileUpdater) {
                 updatedMHStatus = await this.bProfileUpdater.updateProfileMatches(profParams, toDate);
@@ -235,57 +240,77 @@ export class BattleMatchTracker {
             };
         }
 
-        if (tPlayer.recentMatches) {
-            return tPlayer.recentMatches.matches
-                .filter(x => {
-                    return (
-                        x.date > fromDate && x.date <= toDate &&
-                        x.mapId === mapId
-                    );
-                })
-            ;
-        }
+        return {
+            p: deepCopy(tPlayer),
+            matches: tPlayer.recentMatches ? tPlayer.recentMatches.matches.filter(x => {
+                return (
+                    x.date > fromDate && x.date <= toDate &&
+                    x.mapId === mapId
+                );
+            }) : null,
+        };
     }
 
-    async findLobbyCandidates(lobbyInfo: BattleTrackedLobby | S2GameLobby | number, opts?: {
+    async findLobbyCandidates(lobbyOpts: BattleTrackedLobby | S2GameLobby | number, opts?: {
         dateThreshold?: Date;
         considerMatched?: boolean;
         dontQuitEarly?: boolean;
     }) {
-        if (typeof lobbyInfo === 'number') {
-            lobbyInfo = (await this.loadLobbyInfo(lobbyInfo))[0];
+        let lobbyInfo: BattleTrackedLobby | S2GameLobby;
+        if (typeof lobbyOpts === 'number') {
+            lobbyInfo = (await this.loadLobbyInfo(lobbyOpts))[0];
         }
+        else {
+            lobbyInfo = lobbyOpts;
+        }
+
         let lobbyPlayers = (<BattleTrackedLobby>lobbyInfo)?.players ??
             lobbyInfo.slots.filter(x => x.kind === S2GameLobbySlotKind.Human && x.profile.localProfileId).map(x => x.profile.localProfileId)
         ;
         const matchDateThreshold = opts?.dateThreshold ?? addSeconds(lobbyInfo.closedAt, battleMatchMaxSecs);
-        // const individualCandidates: S2ProfileMatch[][] = [];
-        const allCandidates = new Map<number, S2ProfileMatch[]>(); // <time, counter>
+        /** @var Map<time: number, counter: players[]> */
+        const allCandidates = new Map<number, S2ProfileMatch[]>();
 
-        if ((<BattleTrackedLobby>lobbyInfo)?.checkCounter) {
-            const lobOffset = (<BattleTrackedLobby>lobbyInfo)?.checkCounter % lobbyPlayers.length;
-            if (lobOffset > 0) {
-                lobbyPlayers = lobbyPlayers.slice(lobOffset).concat(lobbyPlayers.slice(0, lobOffset));
-            }
-        }
-        for (const [i, localProfileId] of lobbyPlayers.entries()) {
-            let latestPlayerMatches = await this.getPlayerMatches(
+        const tpUpdateDate = await Promise.all(lobbyPlayers.map(async localProfileId => {
+            const profParams: ProfileLocalParams = { regionId: lobbyInfo.regionId, localProfileId: localProfileId };
+            const cacheKey = getProfileLocalCacheKey(profParams);
+            const tProfile = this.trackedPlayers.get(cacheKey) ?? (await (this.fetchPlayerMHStatus(profParams))) ?? {
+                battleAPIErrorCounter: 0,
+                battleAPIErrorLast: null,
+                lastMatchAt: null,
+                matchHistoryUpdatedAt: null,
+            };
+            return {
+                localProfileId: localProfileId,
+                lastUpdate: (
+                    tProfile.matchHistoryUpdatedAt ??
+                    tProfile.battleAPIErrorLast ??
+                    lobbyInfo.closedAt
+                ).getTime(),
+            };
+        }));
+
+        for (const [i, localProfileId] of tpUpdateDate.sort((a, b) => a.lastUpdate - b.lastUpdate).map(x => x.localProfileId).entries()) {
+            const pr = await this.getPlayerMatches(
                 { regionId: lobbyInfo.regionId, localProfileId: localProfileId },
                 lobbyInfo.mapBnetId,
                 lobbyInfo.closedAt,
                 matchDateThreshold
             );
-            if (!opts?.considerMatched && latestPlayerMatches) {
-                latestPlayerMatches = latestPlayerMatches.filter(x => !x.lobbyMatchProfile);
+
+            if (!opts?.considerMatched && pr.matches) {
+                pr.matches = pr.matches.filter(x => !x.lobbyMatchProfile);
             }
-            if (!latestPlayerMatches || latestPlayerMatches.length <= 0) {
+
+            if (pr.p.battleAPIErrorLast !== null && (pr.p.matchHistoryUpdatedAt === null || pr.p.matchHistoryUpdatedAt < matchDateThreshold)) continue;
+
+            if (!pr.matches || pr.matches.length <= 0) {
                 if (opts?.dontQuitEarly) continue;
                 return;
             }
-            // individualCandidates[i] = latestPlayerMatches;
 
             let hasPotentialCommonCandiate = false;
-            for (const candidate of latestPlayerMatches) {
+            for (const candidate of pr.matches) {
                 const cTime = candidate.date.getTime();
                 let tmp = allCandidates.get(cTime);
                 if (!tmp) {
@@ -478,7 +503,10 @@ export class BattleMatchTracker {
             this.completeLobby(lobbyInfo, lobbyInfo.match);
             return lobbyInfo.match;
         }
-        else if (new Date() > dateThreshold) {
+        else if (
+            (!lobbyInfo.isStartConfirmed || lobbyInfo.checkCounter > 0) &&
+            Date.now() > dateThreshold.getTime()
+        ) {
             return this.completeLobbyAsFailed(lobbyInfo, S2LobbyMatchResult.Unknown);
         }
         else {
@@ -613,15 +641,15 @@ export class BattleMatchTracker {
         this.isRunning = true;
         let firstCycle = true;
         const minCheckPeriod = {
-            [GameRegion.US]: 60,
-            [GameRegion.EU]: 60,
-            [GameRegion.KR]: 1800,
+            [GameRegion.US]: 180,
+            [GameRegion.EU]: 180,
+            [GameRegion.KR]: 1000,
             [GameRegion.CN]: 2000,
         };
         const maxCheckPeriod = {
-            [GameRegion.US]: 1800,
-            [GameRegion.EU]: 1600,
-            [GameRegion.KR]: 4000,
+            [GameRegion.US]: 600,
+            [GameRegion.EU]: 600,
+            [GameRegion.KR]: 3000,
             [GameRegion.CN]: 6000,
         };
         while (true) {
@@ -637,17 +665,13 @@ export class BattleMatchTracker {
                 if (lobbyInfo.lastCheckedAt) {
                     const tLobbyDiffMins = differenceInMinutes(tnow, lobbyInfo.closedAt);
                     const checkPeriodSecs = Math.min(
-                        maxCheckPeriod[lobbyInfo.regionId as GameRegion],
+                        maxCheckPeriod[lobbyInfo.regionId as GameRegion] / (0.7 + 0.1 * lobbyInfo.slotsHumansTaken),
                         (
-                            Math.pow(minCheckPeriod[lobbyInfo.regionId as GameRegion], (lobbyInfo.isStartConfirmed ? 1 : 1.5)) *
+                            Math.pow(minCheckPeriod[lobbyInfo.regionId as GameRegion], (lobbyInfo.isStartConfirmed ? 0.7 : 1.1)) *
                             Math.max((1.0 + (tLobbyDiffMins / 500)), 2.0)
                         )
                     );
                     if (differenceInSeconds(tnow, lobbyInfo.lastCheckedAt) < checkPeriodSecs) continue;
-                }
-                else if (!lobbyInfo.isStartConfirmed) {
-                    if (differenceInSeconds(tnow, lobbyInfo.closedAt) < maxCheckPeriod[lobbyInfo.regionId as GameRegion]) continue;
-                    if (firstCycle) continue;
                 }
 
                 const currentlyProcessingKeys = lobbyInfo.players.map(x => `${lobbyInfo.mapBnetId}/${getProfileLocalCacheKey({
@@ -780,7 +804,7 @@ export class BattleLobbyProvider extends ServiceProcess {
         qbMain.andWhere('lobby.regionId IN (:includedRegions)', { includedRegions: this.bmTracker.options.regions });
 
         const qbClosed = qbMain.clone()
-            .andWhere('(lobby.closedAt IS NOT NULL AND lobby.closedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 60 SECOND))')
+            .andWhere('(lobby.closedAt IS NOT NULL AND lobby.closedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 120 SECOND))')
             .andWhere('lobby.id IN (:lobbyIds)')
         ;
 
@@ -807,7 +831,7 @@ export class BattleLobbyProvider extends ServiceProcess {
 
             let closedLobResults: typeof lobResults = [];
             for (const lobby of lobResults) {
-                const closeDateThreshold = subSeconds(Date.now(), 60);
+                const closeDateThreshold = subSeconds(Date.now(), 120);
                 if (lobby.closedAt === null || lobby.closedAt > closeDateThreshold) {
                     this.unclosedLobbyIds.add(lobby.id);
                 }
@@ -830,7 +854,7 @@ export class BattleLobbyProvider extends ServiceProcess {
                 if (this.isShuttingDown) break;
                 if (
                     ((lobNewResults.length >= qLimit && this.bmTracker.trackedLobbiesCount < 4000) || (i >= 300)) &&
-                    this.bmTracker.trackedLobbiesCount < 8000 // safety check
+                    this.bmTracker.trackedLobbiesCount < 10000 // safety check
                 ) {
                     break;
                 }
