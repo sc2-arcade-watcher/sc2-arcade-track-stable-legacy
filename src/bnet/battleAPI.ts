@@ -341,7 +341,7 @@ export class BattleAPI {
             },
         };
         this.throttle = pThrottle({
-            limit: config.gateway.sc2 == 'starcraft2.blizzard.com/en-us/api' ? 2 : 15,
+            limit: config.gateway.sc2 === 'starcraft2.blizzard.com/en-us/api' ? 2 : 15,
             interval: 1500,
         });
         this.oauth = new BattleOAuth(modConfig);
@@ -352,7 +352,7 @@ export class BattleAPI {
         });
 
         this.sc2.axios.interceptors.response.use((response) => {
-            const retryAttempt = (response.config as any).retryAttempt || null;
+            const retryAttempt = (response.config as any).retryAttempt || 0;
             const url = [(response.config.baseURL || ''), '/', this.sc2.axios.getUri(response.config)].join('');
             logger.verbose(`bAPI received url=${url} status=${response.status} retry=${retryAttempt}`);
             return response;
@@ -389,7 +389,10 @@ export class BattleAPI {
                         error.config.headers['Authorization'] = `Bearer ${accessToken}`;
                     }
                     else if (error?.response?.status === 429) {
-                        await sleep(2500 * Math.pow((error.config as any).retryAttempt, 1.4));
+                        await sleep(2000 * Math.pow((error.config as any).retryAttempt, 1.4));
+                    }
+                    else if (error?.response?.status === 500 && (error.config as any).retryAttempt <= 2) {
+                        await sleep(300 * Math.pow((error.config as any).retryAttempt, 1.1));
                     }
                     else if (error?.response?.status === 502) {
                         await sleep(300 * Math.pow((error.config as any).retryAttempt, 1.1));

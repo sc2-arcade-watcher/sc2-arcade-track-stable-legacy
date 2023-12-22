@@ -271,6 +271,7 @@ export class DataRecordPersistence extends ServiceProcess {
                     continue;
                 }
                 if (s2profile.profileGameId !== newProfileData.profileGameId) {
+                    logger.verbose(`new profileGameId=${newProfileData.profileGameId} prev=${s2profile.profileGameId} for ${s2profile.fullnameWithHandle}`);
                     updatedProfile.profileGameId = newProfileData.profileGameId;
                 }
             }

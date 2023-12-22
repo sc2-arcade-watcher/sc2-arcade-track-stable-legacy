@@ -512,9 +512,9 @@ export class BattleDataUpdater {
 
     protected getAPIForProfile(profile: S2Profile) {
         const preferPublic: boolean = (
-            profile.battleTracking?.publicGatewaySince !== null &&
-            profile.battleTracking.battleAPIErrorCounter % 13 !== 0
+            !!profile.battleTracking?.publicGatewaySince
         );
+        // profile.battleTracking.battleAPIErrorCounter % 13 !== 12
 
         if (preferPublic) {
             return this.bAPIEntry.pub;
@@ -525,7 +525,7 @@ export class BattleDataUpdater {
                 return this.bAPIEntry.us;
             }
             case GameRegion.EU: {
-                return this.bAPIEntry.us;
+                return this.bAPIEntry.eu;
             }
             case GameRegion.KR: {
                 return this.bAPIEntry.kr;
@@ -747,7 +747,7 @@ export class BattleDataUpdater {
         return (await bAPI.sc2.getProfileMatchHistory({ ...profile, locale: bLocale })).data.matches;
     }
 
-    async updateProfileMatchHistory(profile: S2Profile) {
+    async updateProfileMatchHistory(profile: S2Profile, reason: string = 'def') {
         const result: BattleUpdatedMatchHistory = {
             profile: profile,
             updatedBattleTracking: {},
@@ -761,7 +761,7 @@ export class BattleDataUpdater {
             bAPI = this.getAPIForProfile(profile);
             const tdiff = profile.battleTracking.matchHistoryUpdatedAt ? (
                 (new Date()).getTime() - profile.battleTracking.matchHistoryUpdatedAt.getTime()
-            ) / 1000 / 3600.0 : 0;
+            ) / 1000 / 3600.0 : -1;
 
             const dateOfRequest = new Date();
             const bMatchSrcs: BattleMatchesSource[] = [];
@@ -814,9 +814,10 @@ export class BattleDataUpdater {
                         [${profile.id.toString().padStart(8, ' ')}]
                         recv=${bMatchHistoryResult.matches.length.toString().padStart(2, '0')}
                         sreq=${bMatchSrcs.length}
-                        tdiff=${tdiff.toFixed(1).padStart(5, '0')}h
+                        tdiff=${tdiff >= 0 ? tdiff.toFixed(1).padStart(5, '0') : '?????'}h
                         int=${typeof result.updatedBattleTracking.matchHistoryIntegritySince === 'undefined' ? 1 : 0}
                         unk=${bUnknownMatches.length}
+                        reason=${reason}
                         :: ${profile.nameAndIdPad}
                     `);
 
@@ -855,8 +856,9 @@ export class BattleDataUpdater {
                     [${profile.id.toString().padStart(8, ' ')}]
                     recv=NN
                     sreq=${bMatchSrcs.length}
-                    tdiff=${tdiff.toFixed(1).padStart(5, '0')}h
+                    tdiff=${tdiff >= 0 ? tdiff.toFixed(1).padStart(5, '0') : '?????'}h
                     int=${typeof result.updatedBattleTracking.matchHistoryIntegritySince === 'undefined' ? 1 : 0}
+                    reason=${reason}
                     :: ${profile.nameAndIdPad}
                 `);
             }
@@ -881,11 +883,22 @@ export class BattleDataUpdater {
         return result;
     }
 
-    async updateProfileCommon(profile: S2Profile): Promise<BattleUpdatedProfileCommon> {
+    async updateProfileCommon(profile: S2Profile, reason: string = 'def'): Promise<BattleUpdatedProfileCommon> {
         const updatedProfileData: Partial<S2Profile> = {};
         const updatedBattleTracking: Partial<S2ProfileBattleTracking> = {};
 
-        const matchResult = await this.updateProfileMatchHistory(profile);
+        const tdiff = profile.battleTracking.matchHistoryUpdatedAt ? (
+            (new Date()).getTime() - profile.battleTracking.matchHistoryUpdatedAt.getTime()
+        ) / 1000 / 3600.0 : -1;
+        logger.verbose(oneLine`
+            [${profile.id.toString().padStart(8, ' ')}]
+            Updating profile
+            tdiff=${tdiff >= 0 ? tdiff.toFixed(1).padStart(5, '0') : '?????'}h
+            reason=${reason}
+            :: ${profile.nameAndIdPad}`
+        );
+
+        const matchResult = await this.updateProfileMatchHistory(profile, reason);
         if (matchResult.lastOnlineAt) {
             updatedProfileData.lastOnlineAt = matchResult.lastOnlineAt;
         }

@@ -45,7 +45,7 @@ export class BattleProfileUpdater {
     constructor(protected conn: orm.Connection) {
     }
 
-    async updateProfileMatches(inProfile: ProfileLocalParams | S2Profile, dateThreshold: Date) {
+    async updateProfileMatches(inProfile: ProfileLocalParams | S2Profile, dateThreshold: Date, reason: string) {
         const currProfKey = getProfileLocalCacheKey(inProfile);
         let tProfile: BattleTrackedProfile = this.trackedProfiles.get(currProfKey);
 
@@ -124,7 +124,7 @@ export class BattleProfileUpdater {
 
                 let matchesBtData: BattleUpdatedProfileCommon;
                 try {
-                    matchesBtData = await this.bData.updateProfileCommon(tProfile.profile);
+                    matchesBtData = await this.bData.updateProfileCommon(tProfile.profile, reason);
                 }
                 catch (err) {
                     if (isAxiosError(err)) {
@@ -346,13 +346,13 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
             },
             {
                 name: 'recent16h',
-                qb: this.createQueryRecent(1, 14, 6),
+                qb: this.createQueryRecent(1, 14, 6, true),
                 cycleInterval: 60 * 60 * 3,
                 priority: 6,
             },
             {
                 name: 'recent7d',
-                qb: this.createQueryRecent(20, 7 * 24, 50),
+                qb: this.createQueryRecent(20, 7 * 24, 50, false),
                 cycleInterval: 60 * 60 * 16,
                 priority: 7,
             },
@@ -380,6 +380,7 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
             .orderBy('profile.localProfileId', 'ASC')
         ;
         qb
+            .andWhere('bTrack.publicGatewaySince IS NULL')
             .andWhere(stripIndents`(
                 profile.lastOnlineAt IS NOT NULL AND
                 profile.lastOnlineAt > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 60 MINUTE)
@@ -395,7 +396,7 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
         return qb;
     }
 
-    protected createQueryRecent(offlineMin: number, offlineMax: number, updateInterval: number) {
+    protected createQueryRecent(offlineMin: number, offlineMax: number, updateInterval: number, includePub: boolean) {
         const qb = this.conn.getRepository(S2Profile).createQueryBuilder('profile')
             .leftJoinAndMapOne(
                 'profile.battleTracking',
@@ -415,6 +416,7 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
                 offlineMin: offlineMin,
                 offlineMax: offlineMax,
             })
+            .andWhere('(bTrack.publicGatewaySince IS NULL OR :includePub)', { includePub: includePub })
             .andWhere(stripIndents`
                 (
                     bTrack.battleAPIErrorCounter IS NULL OR
@@ -449,6 +451,7 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
             .orderBy('bTrack.localProfileId', 'ASC')
             .andWhere('bTrack.localProfileId > :pkOffset', { pkOffset: 0 })
             .andWhere('bTrack.regionId = :regionId', { regionId: this.region })
+            .andWhere('bTrack.publicGatewaySince IS NULL')
             .andWhere('(bTrack.lastMatchAt IS NULL OR bTrack.lastMatchAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 DAY))')
             .andWhere('profile.lastOnlineAt IS NOT NULL')
             .andWhere(stripIndents`
@@ -527,7 +530,7 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
                 }
                 let priority = sPlan.priority;
                 subTasks.push(this.queue.add(async () => {
-                    await this.bProfileUpdater.updateProfileMatches(currItem, sPlan.state.startedAt);
+                    await this.bProfileUpdater.updateProfileMatches(currItem, sPlan.state.startedAt, `plan:${sPlan.name}`);
                 }, {
                     priority: priority,
                 }));

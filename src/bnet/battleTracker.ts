@@ -143,7 +143,13 @@ export class BattleMatchTracker {
         ;
     }
 
-    protected async getPlayerMatches(profParams: ProfileLocalParams, mapId: number, fromDate: Date, toDate: Date) {
+    protected async getPlayerMatches(
+        profParams: ProfileLocalParams,
+        mapId: number,
+        fromDate: Date,
+        toDate: Date,
+        opts: { lobbyInfo?: S2GameLobby | BattleTrackedLobby } = {}
+    ) {
         const cacheKey = getProfileLocalCacheKey(profParams);
         let tPlayer = this.trackedPlayers.get(cacheKey);
         if (!tPlayer) {
@@ -174,7 +180,11 @@ export class BattleMatchTracker {
                 logger.verbose(`${tphandle} aborting getPlayerMatches due to error ratio errCounter=${tPlayer.battleAPIErrorCounter} errLast=${tPlayer.battleAPIErrorLast}`);
             }
             else if (this.bProfileUpdater) {
-                updatedMHStatus = await this.bProfileUpdater.updateProfileMatches(profParams, toDate);
+                let reason = [`mapId:${mapId}`];
+                if (opts.lobbyInfo) {
+                    reason.push(`lobby:${opts.lobbyInfo.regionId}/${opts.lobbyInfo.bnetBucketId}/${opts.lobbyInfo.bnetRecordId}`);
+                }
+                updatedMHStatus = await this.bProfileUpdater.updateProfileMatches(profParams, toDate, reason.join(';'));
                 if (!tPlayer.lastMatchAt || tPlayer.lastMatchAt < updatedMHStatus.lastMatchAt) {
                     await this.bProfileUpdater.flushProfile(profParams, { onlyMatches: true });
                 }
@@ -295,7 +305,8 @@ export class BattleMatchTracker {
                 { regionId: lobbyInfo.regionId, localProfileId: localProfileId },
                 lobbyInfo.mapBnetId,
                 lobbyInfo.closedAt,
-                matchDateThreshold
+                matchDateThreshold,
+                { lobbyInfo }
             );
 
             if (!opts?.considerMatched && pr.matches) {
@@ -511,7 +522,7 @@ export class BattleMatchTracker {
         }
         else {
             const tdiff = differenceInSeconds(new Date(), lobbyInfo.closedAt) / 60.0;
-            logger.debug(`Couldn't find a match for lobby ${lobbyInfo.globalId} (${lobbyInfo.players.length}p) tdiff=${tdiff.toFixed(1)}m ..`);
+            logger.verbose(`Couldn't find a match for lobby ${lobbyInfo.globalId} (${lobbyInfo.players.length}p) tdiff=${tdiff.toFixed(1)}m ..`);
             this.markLobbyCheck(lobbyInfo);
         }
     }

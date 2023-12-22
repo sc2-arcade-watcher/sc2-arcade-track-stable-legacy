@@ -224,7 +224,6 @@ program.command('battle:sync-profile')
                             !cmd.histDelay ||
                             profile.battleTracking.matchHistoryUpdatedAt < subHours(new Date(), cmd.histDelay)
                         ) {
-                            logger.verbose(`[${idPadding}] Updating profile :: ${profile.nameAndIdPad} tdiff=${tdiff.toFixed(1).padStart(5, '0')}h`);
                             const commonResult = await bData.updateProfileCommon(profile);
 
                             Object.assign(profile, commonResult.updatedProfileData);
