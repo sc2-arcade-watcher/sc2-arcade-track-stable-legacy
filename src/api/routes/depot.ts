@@ -53,6 +53,7 @@ export default fp(async (server, opts) => {
             rateLimit: false,
         },
         schema: {
+            hide: true,
             params: {
                 type: 'object',
                 properties: {

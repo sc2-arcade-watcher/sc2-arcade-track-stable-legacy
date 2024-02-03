@@ -13,7 +13,6 @@ export default fp(async (server, opts) => {
         Params: any,
     }>('/profiles/:regionId/:realmId/:profileId/matches', {
         schema: {
-            hide: true,
             tags: ['Profiles'],
             summary: 'Profile match history',
             params: {

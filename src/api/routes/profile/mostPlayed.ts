@@ -10,7 +10,6 @@ export default fp(async (server, opts) => {
         Params: any,
     }>('/profiles/:regionId/:realmId/:profileId/most-played', {
         schema: {
-            hide: true,
             tags: ['Profiles'],
             params: {
                 type: 'object',

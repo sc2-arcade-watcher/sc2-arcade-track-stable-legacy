@@ -9,7 +9,6 @@ export default fp(async (server, opts) => {
         Params: any,
     }>('/maps/:regionId/:mapId/match-history', {
         schema: {
-            hide: true,
             tags: ['Maps'],
             params: {
                 type: 'object',

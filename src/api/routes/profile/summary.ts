@@ -8,7 +8,6 @@ export default fp(async (server, opts) => {
         Params: any,
     }>('/profiles/:regionId/:realmId/:profileId/summary', {
         schema: {
-            hide: true,
             tags: ['Profiles'],
             summary: 'Profile summary',
             params: {

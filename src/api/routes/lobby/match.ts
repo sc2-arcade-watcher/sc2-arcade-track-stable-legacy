@@ -70,9 +70,11 @@ export default fp(async (server, opts) => {
 
         const result = await qb.getOne();
         if (!result) {
+            reply.header('Cache-control', 'public, s-maxage=30');
             return reply.code(404).send();
         }
 
+        reply.header('Cache-control', 'public, maxage=600, s-maxage=600');
         return reply.send(result);
     });
 });

@@ -51,6 +51,18 @@ server.register(fastifyStatic, {
 
 server.register(fastifyRateLimit, {
     global: true,
+    skipOnError: false,
+
+    whitelist: (opts, key: string) => {
+        if (
+            opts.routerPath.startsWith('/dimg/') ||
+            opts.routerPath.startsWith('/docs/')
+        ) {
+            return true;
+        }
+        return false;
+    },
+
     max: (req, key) => {
         let m = Number(process.env.STARC_WEBAPI_RATE_LIMIT_MAX || 100);
         if (req.userAccount && (req.userAccount.privileges & AccountPrivileges.SuperAdmin) !== 0) {
@@ -58,6 +70,7 @@ server.register(fastifyRateLimit, {
         }
         return m;
     },
+
     timeWindow: Number(process.env.STARC_WEBAPI_RATE_LIMIT_TIME_WINDOW_SEC || (40 * 1)) * 1000,
 });
 
@@ -79,7 +92,7 @@ server.addHook('onRequest', (req, reply, done) => {
 server.addHook('onResponse', (req, reply, done) => {
     const tdiff = process.hrtime((<any>req.raw).hrtime);
     const tdiffMs = tdiff ? ((tdiff[0] * 1000) + (tdiff[1] / 1000000)).toFixed(1) : null;
-    logger.verbose(`RES#${req.id} ${req.url} [${req.ip}] ${reply.statusCode} - ${tdiffMs}ms`);
+    logger.verbose(`RES#${req.id} ${req.url} [${req.ip}] ${reply.statusCode} - ${tdiffMs}ms :: "${req.headers['user-agent']}"`);
     done();
 });
 
@@ -95,7 +108,6 @@ server.register(fastifyOAS, <fastifyOAS.FastifyOASOptions>{
     swagger: {
         info: {
             title: 'StarCraft II Arcade API (Unofficial)',
-            description: fs.readFileSync('WEBAPI.md', 'utf8'),
         },
         servers: [
             {

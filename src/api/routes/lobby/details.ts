@@ -1,5 +1,6 @@
 import fp from 'fastify-plugin';
 import { S2GameLobbyRepository } from '../../../repository/S2GameLobbyRepository';
+import { GameLobbyStatus } from '../../../common';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -81,6 +82,10 @@ export default fp(async (server, opts) => {
         const result = await qb.getOne();
         if (!result) {
             return reply.type('application/json').code(404).send();
+        }
+
+        if (result.status !== GameLobbyStatus.Open) {
+            reply.header('Cache-control', 'public, maxage=60, s-maxage=300');
         }
 
         return reply.type('application/json').send(result);

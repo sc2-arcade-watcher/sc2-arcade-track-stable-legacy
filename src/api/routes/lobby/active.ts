@@ -19,8 +19,8 @@ export default fp(async (server, opts) => {
     }>('/lobbies/active', {
         config: {
             rateLimit: {
-                max: 20,
-                timeWindow: 1000 * 25,
+                max: 10,
+                timeWindow: 1000 * 10,
             },
         },
         schema: {
@@ -184,7 +184,7 @@ export default fp(async (server, opts) => {
             }
         }
 
-        reply.header('Cache-control', 'public, s-maxage=4');
+        reply.header('Cache-control', 'public, maxage=2, s-maxage=3');
         return reply.type('application/json').code(200).send(result);
     });
 });
