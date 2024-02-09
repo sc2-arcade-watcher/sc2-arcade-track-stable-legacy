@@ -25,7 +25,7 @@ export const AllGameRegions = [
     GameRegion.US,
     GameRegion.EU,
     GameRegion.KR,
-    GameRegion.CN,
+    // GameRegion.CN,
 ];
 
 export enum GameRegionSite {

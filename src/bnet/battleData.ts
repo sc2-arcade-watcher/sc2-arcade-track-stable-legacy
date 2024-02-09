@@ -644,11 +644,16 @@ export class BattleDataUpdater {
         `);
 
         if (err.response) {
+            // NOTES:
+            // 500: might be related to the resource
+            // 502: ?
+            // 503: no pattern, probably? do same as with 504
+            // 504: downstream error usually indicates wider problem - don't attribute the problem to particular resource
             switch (err.response.status) {
                 case 404:
                 case 500:
                 // case 503:
-                case 504: {
+                {
                     updatedTrackingData.battleAPIErrorCounter = Math.min(
                         profile.battleTracking.battleAPIErrorCounter + 1,
                         200
@@ -656,10 +661,10 @@ export class BattleDataUpdater {
                     break;
                 }
 
-                case 503: {
-                    updatedTrackingData.battleAPIErrorCounter = profile.battleTracking.battleAPIErrorCounter;
-                    break;
-                }
+                // case 503: {
+                //     updatedTrackingData.battleAPIErrorCounter = profile.battleTracking.battleAPIErrorCounter;
+                //     break;
+                // }
 
                 default: {
                     throw err;

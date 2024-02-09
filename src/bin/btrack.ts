@@ -23,7 +23,6 @@ process.on('unhandledRejection', e => {
         GameRegion.US,
         GameRegion.EU,
         GameRegion.KR,
-        // GameRegion.CN,
     ];
     if (process.argv.length > 2) {
         activeRegions = process.argv[2].split(',').map(Number);

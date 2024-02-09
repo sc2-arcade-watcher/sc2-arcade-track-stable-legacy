@@ -3,7 +3,6 @@ import * as orm from 'typeorm';
 import * as program from 'commander';
 import * as pMap from 'p-map';
 import pQueue from 'p-queue';
-import { BattleAPI } from '../bnet/battleAPI';
 import { BattleDataUpdater } from '../bnet/battleData';
 import { S2Profile } from '../entity/S2Profile';
 import { S2ProfileBattleTracking } from '../entity/S2ProfileBattleTracking';
