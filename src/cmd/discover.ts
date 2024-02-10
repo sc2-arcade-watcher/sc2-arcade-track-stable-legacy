@@ -8,6 +8,7 @@ import { PlayerProfileParams, profileHandle } from '../bnet/common';
 import { retry, isAxiosError, sleep, throwErrIfNotDuplicateEntry } from '../helpers';
 import { BattleDataUpdater, getAvatarIdentifierFromUrl } from '../bnet/battleData';
 import { ProfileManager } from '../manager/profileManager';
+import { GameRegionSite } from '../common';
 
 class BattleDiscovery {
     protected bAPI: BattleAPI;
@@ -17,6 +18,9 @@ class BattleDiscovery {
             gateway: {
                 sc2: gateway,
             },
+            region: GameRegionSite.EU,
+            clientId: process.env.STARC_BNET_API_CLIENT_ID,
+            clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
         });
     }
 

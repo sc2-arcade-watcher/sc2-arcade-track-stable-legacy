@@ -50,7 +50,12 @@ class AuthManager {
     }
 
     async authViaBattle(authCode: string, redirectUri: string, clientInfo: { ip: string, userAgent: string }) {
-        const bOAuthAPI = new BattleOAuth();
+        const bOAuthAPI = new BattleOAuth({
+            client: {
+                clientId: process.env.STARC_BNET_API_CLIENT_ID,
+                clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
+            }
+        });
 
         let bAuthInfo: BattleAuthResponse;
         let bUserInfo: BattleUserInfo;

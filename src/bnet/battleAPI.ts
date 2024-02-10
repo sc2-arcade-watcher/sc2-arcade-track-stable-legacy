@@ -9,6 +9,7 @@ import * as snakecaseKeys from 'snakecase-keys';
 import { GameRegionSite, regionSiteCode } from '../common';
 import { isAxiosError, sleep, TypedEvent } from '../helpers';
 import { logger } from '../logger';
+import { version as axiosVersion } from 'axios/package.json'
 
 export type BattleAPIGateway = '{region}.battle.net'
     | 'us.battle.net'
@@ -31,12 +32,11 @@ export interface BattleAPIClientConfig {
         sc2?: BattleAPIGateway;
     };
     region?: GameRegionSite;
-    clientId?: string;
-    clientSecret?: string;
-    accessToken?: string;
+    clientId: string;
+    clientSecret: string;
 }
 
-interface BattleAPIModuleConfig {
+export interface BattleAPIModuleConfig {
     client: BattleAPIClientConfig;
     axios: AxiosRequestConfig;
 }
@@ -46,20 +46,20 @@ function gatewayURL(gateway: BattleAPIGateway, region: GameRegionSite) {
 }
 
 abstract class BattleAPIBase {
-    protected mConfig: BattleAPIModuleConfig;
+    readonly mConfig: BattleAPIModuleConfig;
     readonly axios: AxiosInstance;
 
-    constructor(params: Partial<BattleAPIModuleConfig> = {}) {
+    constructor(params: { client: BattleAPIClientConfig; axios?: AxiosRequestConfig; }) {
         this.mConfig = {
             client: Object.assign(<Partial<BattleAPIClientConfig>>{
-                region: GameRegionSite.US,
+                region: GameRegionSite.EU,
                 gateway: {},
-            }, params?.client ?? {}),
-            axios: params?.axios ?? {},
+            }, params.client),
+            axios: params.axios ?? {},
         };
         this.mConfig.client.gateway = Object.assign({
             general: '{region}.api.blizzard.com',
-            oauth: 'us.battle.net',
+            oauth: '{region}.battle.net',
             sc2: '{region}.api.blizzard.com',
         }, params.client?.gateway ?? {});
 
@@ -68,7 +68,7 @@ abstract class BattleAPIBase {
 
     protected createAxios() {
         return Axios.create(Object.assign<AxiosRequestConfig, AxiosRequestConfig>({
-            timeout: 20000,
+            timeout: 15000,
             baseURL: gatewayURL(this.mConfig.client.gateway.general, this.mConfig.client.region),
             httpAgent: new http.Agent({
                 keepAlive: false,
@@ -80,6 +80,7 @@ abstract class BattleAPIBase {
             }),
             headers: {
                 'Accept-Encoding': 'gzip',
+                'User-Agent': `starc/0.0.0 axios/${axiosVersion}`,
             },
         }, this.mConfig.axios ?? {}));
     }
@@ -157,8 +158,8 @@ export class BattleOAuth extends BattleAPIBase {
         };
         return this.axios.post<BattleAuthResponse>('token', this.encodeParams(transformedParams), {
             auth: {
-                username: process.env.STARC_BNET_API_CLIENT_ID,
-                password: process.env.STARC_BNET_API_CLIENT_SECRET,
+                username: this.mConfig.client.clientId,
+                password: this.mConfig.client.clientSecret,
             },
             headers: {
                 'Content-Type': 'application/x-www-form-urlencoded',
@@ -314,35 +315,21 @@ class BattleSC2 extends BattleAPIBase {
     }
 }
 
-const defaultConfig: BattleAPIClientConfig = {
-    clientId: process.env.STARC_BNET_API_CLIENT_ID,
-    clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
-    accessToken: (function() {
-        try {
-            return fs.readFileSync('data/config/.battle_token', 'utf8');
-        }
-        catch (err) {
-            return void 0;
-        }
-    })(),
-};
-
-let battleTokenRefreshEvent: TypedEvent<string> = void 0;
 
 export class BattleAPI {
+    protected battleTokenRefreshEvent: TypedEvent<string> = void 0;
     public readonly oauth: BattleOAuth;
     public readonly sc2: BattleSC2;
     protected readonly throttle: <Argument extends readonly unknown[], ReturnValue>(function_: () => ReturnValue) => pThrottle.ThrottledFunction<Argument, ReturnValue>;
 
-    constructor(config: Partial<BattleAPIClientConfig> = {}) {
+    constructor(config: BattleAPIClientConfig) {
         const modConfig: BattleAPIModuleConfig = {
-            client: { ...config, ...defaultConfig },
-            axios: {
-            },
+            client: { ...config },
+            axios: { },
         };
         this.throttle = pThrottle({
-            limit: config.gateway.sc2 === 'starcraft2.blizzard.com/en-us/api' ? 2 : 15,
-            interval: 1500,
+            limit: config.gateway.sc2 === 'starcraft2.blizzard.com/en-us/api' ? 3 : 20,
+            interval: 2200,
         });
         this.oauth = new BattleOAuth(modConfig);
         this.sc2 = new BattleSC2(modConfig);
@@ -403,12 +390,12 @@ export class BattleAPI {
                     else if (error?.response?.status === 504) {
                         await sleep(300 * Math.pow((error.config as any).retryAttempt, 1.1));
                     }
-                    else if (error?.code === 'ECONNRESET') {
+                    else if (error?.code === 'ECONNRESET' && (error.config as any).retryAttempt <= 2) {
                         await sleep(1000 * Math.pow((error.config as any).retryAttempt, 1.1));
                     }
-                    // else if (error?.code === 'ECONNABORTED') {
-                    //     await sleep(1000 * Math.pow((error.config as any).retryAttempt, 1.4));
-                    // }
+                    else if (error?.code === 'ECONNABORTED' && (error.config as any).retryAttempt <= 2) {
+                        await sleep(1000 * Math.pow((error.config as any).retryAttempt, 1.1));
+                    }
                     else {
                         throw error;
                     }
@@ -421,28 +408,45 @@ export class BattleAPI {
     }
 
     async refreshToken(): Promise<string | undefined> {
-        if (battleTokenRefreshEvent) {
+        if (this.battleTokenRefreshEvent) {
             return (new Promise((resolve, reject) => {
-                battleTokenRefreshEvent.once((ev) => { resolve(ev); });
+                this.battleTokenRefreshEvent.once((ev) => { resolve(ev); });
             }));
         }
 
-        battleTokenRefreshEvent = new TypedEvent();
+        this.battleTokenRefreshEvent = new TypedEvent();
         try {
-            logger.verbose(`Refreshing Battle token..`);
+            logger.verbose(`Refreshing Battle token.. region=${this.oauth.mConfig.client.region} client=${this.oauth.mConfig.client.clientId}`);
             const tokenInfo = (await this.oauth.acquireToken({ grantType: 'client_credentials' })).data;
+            logger.verbose(`Refreshed Battle token, client=${this.oauth.mConfig.client.clientId} accessToken=${tokenInfo.accessToken} expiresIn=${tokenInfo.expiresIn}`);
+
             this.sc2.axios.defaults.headers['Authorization'] = `Bearer ${tokenInfo.accessToken}`;
-            logger.verbose(`Refreshed Battle token, accessToken=${tokenInfo.accessToken} expiresIn=${tokenInfo.expiresIn}`);
-            await fs.writeFile('data/config/.battle_token', tokenInfo.accessToken, { encoding: 'utf8' });
-            battleTokenRefreshEvent.emit(tokenInfo.accessToken);
+
+            await this.persistToken(tokenInfo.accessToken);;
+            this.battleTokenRefreshEvent.emit(tokenInfo.accessToken);
+
             return tokenInfo.accessToken;
         }
         catch (err) {
             logger.error(`Failed to refresh token`, err);
-            battleTokenRefreshEvent.emit(void 0);
+            this.battleTokenRefreshEvent.emit(void 0);
         }
         finally {
-            battleTokenRefreshEvent = void 0;
+            this.battleTokenRefreshEvent = void 0;
         }
+    }
+
+    protected async readToken(): Promise<string | undefined> {
+        try {
+            const accessToken = await fs.readFile(`data/config/.battle_token-${this.oauth.mConfig.client.region}-${this.oauth.mConfig.client.clientId}`, { encoding: 'utf8' });
+            return accessToken;
+        }
+        catch (err) {
+            logger.error(`Failed to read token`, err);
+        }
+    }
+
+    protected async persistToken(accessToken: string) {
+        await fs.writeFile(`data/config/.battle_token-${this.oauth.mConfig.client.region}-${this.oauth.mConfig.client.clientId}`, accessToken, { encoding: 'utf8' });
     }
 }

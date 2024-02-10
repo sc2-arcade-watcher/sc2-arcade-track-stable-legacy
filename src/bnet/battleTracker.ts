@@ -654,13 +654,13 @@ export class BattleMatchTracker {
         const minCheckPeriod = {
             [GameRegion.US]: 180,
             [GameRegion.EU]: 180,
-            [GameRegion.KR]: 1000,
+            [GameRegion.KR]: 600,
             [GameRegion.CN]: 2000,
         };
         const maxCheckPeriod = {
             [GameRegion.US]: 600,
             [GameRegion.EU]: 600,
-            [GameRegion.KR]: 3000,
+            [GameRegion.KR]: 3600,
             [GameRegion.CN]: 6000,
         };
         while (true) {
@@ -865,7 +865,7 @@ export class BattleLobbyProvider extends ServiceProcess {
                 if (this.isShuttingDown) break;
                 if (
                     ((lobNewResults.length >= qLimit && this.bmTracker.trackedLobbiesCount < 4000) || (i >= 300)) &&
-                    this.bmTracker.trackedLobbiesCount < 10000 // safety check
+                    this.bmTracker.trackedLobbiesCount < 16000 // safety check
                 ) {
                     break;
                 }

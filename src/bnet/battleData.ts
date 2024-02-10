@@ -472,34 +472,11 @@ export interface BattleUpdatedProfileCommon {
 }
 
 export interface BattleDataUpdateOptions {
+    // battleAPIOptions: BattleAPIModuleConfig;
 }
 
 export class BattleDataUpdater {
-    protected bAPIEntry = {
-        pub: new BattleAPI({
-            gateway: { sc2: 'starcraft2.blizzard.com/en-us/api' },
-        }),
-        us: new BattleAPI({
-            gateway: { sc2: '{region}.api.blizzard.com' },
-            region: GameRegionSite.US,
-        }),
-        eu: new BattleAPI({
-            gateway: { sc2: '{region}.api.blizzard.com' },
-            region: GameRegionSite.EU,
-        }),
-        kr: new BattleAPI({
-            gateway: { sc2: '{region}.api.blizzard.com' },
-            region: GameRegionSite.KR,
-        }),
-        tw: new BattleAPI({
-            gateway: { sc2: '{region}.api.blizzard.com' },
-            region: GameRegionSite.TW,
-        }),
-        cn: new BattleAPI({
-            gateway: { sc2: 'gateway.battlenet.com.cn' },
-            region: GameRegionSite.CN,
-        }),
-    };
+    protected bAPIEntry = this.prepareBattleAPIWorkers();
     protected bMapper = new BattleMatchEntryMapper(this.conn);
     protected opts: BattleDataUpdateOptions = {
     };
@@ -508,6 +485,49 @@ export class BattleDataUpdater {
         if (opts) {
             Object.assign(this.opts, opts);
         }
+    }
+
+    protected prepareBattleAPIWorkers() {
+        // this.mConfig.axios.httpsAgent = new SocksProxyAgent('socks5://172.22.2.2', {
+        //     maxSockets: 20,
+        // });
+        return {
+            pub: new BattleAPI({
+                clientId: '',
+                clientSecret: '',
+                gateway: { sc2: 'starcraft2.blizzard.com/en-us/api' },
+            }),
+            us: new BattleAPI({
+                clientId: process.env.STARC_BNET_API_CLIENT_ID,
+                clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
+                gateway: { sc2: '{region}.api.blizzard.com' },
+                region: GameRegionSite.US,
+            }),
+            eu: new BattleAPI({
+                clientId: process.env.STARC_BNET_API_CLIENT_ID,
+                clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
+                gateway: { sc2: '{region}.api.blizzard.com' },
+                region: GameRegionSite.EU,
+            }),
+            kr: new BattleAPI({
+                clientId: process.env.STARC_BNET_API_CLIENT_ID,
+                clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
+                gateway: { sc2: '{region}.api.blizzard.com' },
+                region: GameRegionSite.KR,
+            }),
+            // tw: new BattleAPI({
+            //     clientId: process.env.STARC_BNET_API_CLIENT_ID,
+            //     clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
+            //     gateway: { sc2: '{region}.api.blizzard.com' },
+            //     region: GameRegionSite.TW,
+            // }),
+            // cn: new BattleAPI({
+            //     clientId: process.env.STARC_BNET_API_CLIENT_ID,
+            //     clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
+            //     gateway: { sc2: 'gateway.battlenet.com.cn' },
+            //     region: GameRegionSite.CN,
+            // }),
+        };
     }
 
     protected getAPIForProfile(profile: S2Profile) {
@@ -915,7 +935,7 @@ export class BattleDataUpdater {
             !profile.battleTracking.profileInfoUpdatedAt ||
             (
                 matchResult.matches.length &&
-                profile.battleTracking.profileInfoUpdatedAt < subDays(profile.lastOnlineAt ?? Date.now(), 21)
+                profile.battleTracking.profileInfoUpdatedAt < subDays(profile.lastOnlineAt ?? Date.now(), 365)
             )
         ) {
             metaResult = await this.updateProfileMetaData(profile);
