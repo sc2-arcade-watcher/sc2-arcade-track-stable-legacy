@@ -278,9 +278,6 @@ class BattleSC2 extends BattleAPIBase {
         Object.assign(customAxios.defaults, <AxiosRequestConfig>{
             baseURL: `${gatewayURL(this.mConfig.client.gateway.sc2, this.mConfig.client.region)}/sc2`,
         });
-        if (this.mConfig.client.gateway.sc2 !== 'starcraft2.blizzard.com/en-us/api' && this.mConfig.client.accessToken) {
-            customAxios.defaults.headers['Authorization'] = `Bearer ${this.mConfig.client.accessToken}`;
-        }
         return customAxios;
     }
 
