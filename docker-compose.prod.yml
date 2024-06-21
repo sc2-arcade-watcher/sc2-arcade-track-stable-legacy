@@ -1,21 +1,27 @@
 services:
   redis:
     networks:
-      - default
-      - dbproxy
+      default:
+        priority: 20
+      dbproxy:
+        priority: 5
 
   mariadb:
     networks:
-      - default
-      - dbproxy
+      default:
+        priority: 20
+      dbproxy:
+        priority: 5
 
   datahost:
     networks:
-      - default
-      - webproxy
+      default:
+        priority: 20
+      webproxy:
+        priority: 5
     labels:
       - "traefik.enable=true"
-      # - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
+      - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-datahost.rule=Host(`gateway.sc2arcade.com`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-datahost.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-datahost.tls.certresolver=cf-dns"
@@ -29,11 +35,13 @@ services:
 
   webapi:
     networks:
-      - default
-      - webproxy
+      default:
+        priority: 20
+      webproxy:
+        priority: 5
     labels:
       - "traefik.enable=true"
-      # - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
+      - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.rule=Host(`sc2arcade.com`, `www.sc2arcade.com`) && PathPrefix(`/api`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.tls=true"
