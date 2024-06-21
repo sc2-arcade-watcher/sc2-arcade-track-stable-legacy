@@ -534,9 +534,19 @@ export class BattleDataUpdater {
         const preferPublic: boolean = (
             !!profile.battleTracking?.publicGatewaySince
         );
-        // profile.battleTracking.battleAPIErrorCounter % 13 !== 12
 
-        if (preferPublic) {
+        if (
+            preferPublic &&
+            (
+                (
+                    typeof profile.battleTracking?.battleAPIErrorCounter === 'number' &&
+                    (profile.battleTracking.battleAPIErrorCounter <= 1 || (profile.battleTracking.battleAPIErrorCounter % 7) === 0)
+                ) ||
+                (
+                    typeof profile.battleTracking?.battleAPIErrorCounter === 'undefined'
+                )
+            )
+        ) {
             return this.bAPIEntry.pub;
         }
 
@@ -571,9 +581,10 @@ export class BattleDataUpdater {
                 if (!isAxiosError(err)) throw err;
             }
 
-            if (!bProfiles) {
-                bProfiles = (await this.bAPIEntry.pub.sc2.getAccount(bnAccount.id)).data;
-            }
+            // FIXME: don't attempt to fallback to public gateway anymore
+            // if (!bProfiles) {
+            //     bProfiles = (await this.bAPIEntry.pub.sc2.getAccount(bnAccount.id)).data;
+            // }
         }
         catch (err) {
             if (isAxiosError(err)) {
@@ -697,9 +708,11 @@ export class BattleDataUpdater {
 
         if (updatedTrackingData?.battleAPIErrorCounter || profile.battleTracking?.battleAPIErrorCounter) {
             updatedTrackingData.battleAPIErrorLast = new Date();
-            if (!profile.battleTracking?.publicGatewaySince && profile.battleTracking?.battleAPIErrorCounter > 4) {
-                updatedTrackingData.publicGatewaySince = new Date();
-            }
+
+            // FIXME: don't attempt to fallback to public gateway anymore
+            // if (!profile.battleTracking?.publicGatewaySince && profile.battleTracking?.battleAPIErrorCounter > 4) {
+            //     updatedTrackingData.publicGatewaySince = new Date();
+            // }
         }
     }
 
@@ -889,6 +902,22 @@ export class BattleDataUpdater {
             }
 
             result.updatedBattleTracking.matchHistoryUpdatedAt = dateOfRequest;
+
+            if (
+                (profile.battleTracking.publicGatewaySince && bAPI !== this.bAPIEntry.pub) &&
+                (profile.battleTracking.battleAPIErrorCounter > 0 && typeof result.updatedBattleTracking.battleAPIErrorCounter === 'undefined')
+            ) {
+                logger.verbose(`Resetting publicGatewaySince on ${profile.nameAndId}, value at ${profile.battleTracking.battleAPIErrorCounter}, set since ${profile.battleTracking.publicGatewaySince?.toISOString()}`);
+
+                result.updatedBattleTracking.publicGatewaySince = null;
+            }
+
+            if (profile.battleTracking.battleAPIErrorCounter > 0 && typeof result.updatedBattleTracking.battleAPIErrorCounter === 'undefined') {
+                logger.verbose(`Resetting error counter on ${profile.nameAndId}, value at ${profile.battleTracking.battleAPIErrorCounter}, set since ${profile.battleTracking.battleAPIErrorLast?.toISOString()}`);
+
+                result.updatedBattleTracking.battleAPIErrorCounter = 0;
+                result.updatedBattleTracking.battleAPIErrorLast = null;
+            }
         }
         catch (err) {
             if (isAxiosError(err)) {
@@ -897,12 +926,6 @@ export class BattleDataUpdater {
             else {
                 throw err;
             }
-        }
-
-        if (profile.battleTracking.battleAPIErrorCounter > 0 && typeof result.updatedBattleTracking.battleAPIErrorCounter === 'undefined') {
-            logger.verbose(`Resetting error counter on ${profile.nameAndId}, it was at ${profile.battleTracking.battleAPIErrorCounter}`);
-            result.updatedBattleTracking.battleAPIErrorCounter = 0;
-            result.updatedBattleTracking.battleAPIErrorLast = null;
         }
 
         return result;
