@@ -102,7 +102,7 @@ export class RunnerFeedCtrl {
             return new Promise((resolve, reject) => {
                 this.currStream.end(() => {
                     logger.verbose(`Closed stream, path=${myStream.path} written=${myStream.bytesWritten} total=${myInitialOffset + myStream.bytesWritten}`);
-                    resolve();
+                    resolve(void 0);
                 });
                 this.currStream = void 0;
             });

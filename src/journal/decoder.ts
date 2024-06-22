@@ -159,7 +159,7 @@ export interface SignalLobbyRequest extends SignalBase, DataLobbyRequest {
  */
 
 export enum LobbyPvExSlotKind {
-    // None     = 0,
+    None     = 0,
     Computer = 1,
     Open     = 2,
     Human    = 3,
@@ -457,7 +457,7 @@ export class JournalDecoder {
         // since v4 payloads should always be complete and valid
         if (version <= 3) {
             // if first slot is unused it means payload is likely incomplete and should be ignored
-            if (!ed.slots.length || ed.slots[0].kind === 0) {
+            if (!ed.slots.length || ed.slots[0].kind === LobbyPvExSlotKind.None) {
                 ed.slots = [];
                 ed.teamsNumber = 0;
                 return ed;

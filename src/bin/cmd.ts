@@ -10,6 +10,7 @@ import '../cmd/battle';
 import '../cmd/discover';
 import '../cmd/stats';
 import '../cmd/s2cmd';
+import '../cmd/model';
 
 process.on('unhandledRejection', e => {
     if (logger) logger.error('unhandledRejection', e);

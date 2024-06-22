@@ -488,28 +488,29 @@ export class BattleDataUpdater {
     }
 
     protected prepareBattleAPIWorkers() {
-        // this.mConfig.axios.httpsAgent = new SocksProxyAgent('socks5://172.22.2.2', {
-        //     maxSockets: 20,
-        // });
         return {
             pub: new BattleAPI({
+                clientName: 'pub_default',
                 clientId: '',
                 clientSecret: '',
                 gateway: { sc2: 'starcraft2.blizzard.com/en-us/api' },
             }),
             us: new BattleAPI({
+                clientName: 'us_default',
                 clientId: process.env.STARC_BNET_API_CLIENT_ID,
                 clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
                 gateway: { sc2: '{region}.api.blizzard.com' },
                 region: GameRegionSite.US,
             }),
             eu: new BattleAPI({
+                clientName: 'eu_default',
                 clientId: process.env.STARC_BNET_API_CLIENT_ID,
                 clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
                 gateway: { sc2: '{region}.api.blizzard.com' },
                 region: GameRegionSite.EU,
             }),
             kr: new BattleAPI({
+                clientName: 'kr_default',
                 clientId: process.env.STARC_BNET_API_CLIENT_ID,
                 clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
                 gateway: { sc2: '{region}.api.blizzard.com' },
@@ -530,7 +531,11 @@ export class BattleDataUpdater {
         };
     }
 
-    protected getAPIForProfile(profile: S2Profile) {
+    protected getBestClient() {
+        return this.bAPIEntry.eu;
+    }
+
+    protected getClientForProfile(profile: S2Profile) {
         const preferPublic: boolean = (
             !!profile.battleTracking?.publicGatewaySince
         );
@@ -574,29 +579,15 @@ export class BattleDataUpdater {
     protected async updateAccountProfiles(bnAccount: BnAccount) {
         let bProfiles: BattleSC2ProfileBase[];
         try {
-            try {
-                bProfiles = (await this.bAPIEntry.eu.sc2.getAccount(bnAccount.id)).data;
-            }
-            catch (err) {
-                if (!isAxiosError(err)) throw err;
-            }
-
-            // FIXME: don't attempt to fallback to public gateway anymore
-            // if (!bProfiles) {
-            //     bProfiles = (await this.bAPIEntry.pub.sc2.getAccount(bnAccount.id)).data;
-            // }
+            bProfiles = (await this.getBestClient().sc2.getAccount({ accountId: bnAccount.id }, { timeout: 40000 })).data;
         }
         catch (err) {
-            if (isAxiosError(err)) {
-                // err.response!.status === 503
-                // supress error even if we fail to obtain list of profiles
-                // (due to <https://us.forums.blizzard.com/en/blizzard/t/starcraft-ii-account-endpoint-returning-503-repeatedly/12645>)
-                logger.warn(`couldn't acquire list of SC2 profiles for ${bnAccount.nameWithId}`, err.response?.statusText);
-                return false;
-            }
-            else {
-                throw err;
-            }
+            if (!isAxiosError(err)) throw err;
+            logger.warn(`couldn't acquire list of SC2 profiles for ${bnAccount.nameWithId}`, err?.code, err.response?.statusText);
+        }
+
+        if (!bProfiles) {
+            return false;
         }
 
         const initProfileLinksLen = bnAccount.profileLinks.length;
@@ -750,7 +741,7 @@ export class BattleDataUpdater {
         };
 
         try {
-            const bAPI = this.getAPIForProfile(profile);
+            const bAPI = this.getClientForProfile(profile);
             const bCurrProfile = (await bAPI.sc2.getProfileMeta(profile)).data;
             const bCurrAvatar = getAvatarIdentifierFromUrl(bCurrProfile.avatarUrl);
 
@@ -796,7 +787,7 @@ export class BattleDataUpdater {
 
         try {
             let bAPI: BattleAPI;
-            bAPI = this.getAPIForProfile(profile);
+            bAPI = this.getClientForProfile(profile);
             const tdiff = profile.battleTracking.matchHistoryUpdatedAt ? (
                 (new Date()).getTime() - profile.battleTracking.matchHistoryUpdatedAt.getTime()
             ) / 1000 / 3600.0 : -1;

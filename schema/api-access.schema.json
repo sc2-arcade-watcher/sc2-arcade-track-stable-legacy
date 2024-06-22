@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "properties": {
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^\\d+-S2-\\d-\\d+$"
+            }
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "rules"
+  ],
+  "additionalProperties": false,
+  "description": "API access restrictons policy",
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}

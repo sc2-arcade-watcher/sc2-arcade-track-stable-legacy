@@ -15,6 +15,7 @@ class BattleDiscovery {
 
     constructor(gateway: BattleAPIGateway) {
         this.bAPI = new BattleAPI({
+            clientName: 'discovery',
             gateway: {
                 sc2: gateway,
             },

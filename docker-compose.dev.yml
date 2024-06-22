@@ -40,9 +40,10 @@ services:
     labels:
       - "traefik.enable=true"
       # - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.rule=Host(`api-sc2arcade.site.localhost`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.rule=Host(`api-sc2arcade.dev.talv.space`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.certresolver=cf-dns"
 
   drec:
     <<: [ *service_volumes ]

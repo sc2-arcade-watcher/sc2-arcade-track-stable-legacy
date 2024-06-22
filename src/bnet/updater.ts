@@ -458,7 +458,7 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
                 (
                     bTrack.profileInfoUpdatedAt IS NULL OR
                     bTrack.matchHistoryUpdatedAt IS NULL OR
-                    bTrack.matchHistoryUpdatedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 90 DAY) OR
+                    bTrack.matchHistoryUpdatedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 120 DAY) OR
                     DATEDIFF(UTC_TIMESTAMP(), bTrack.matchHistoryUpdatedAt) > (DATEDIFF(UTC_TIMESTAMP(), IFNULL(bTrack.lastMatchAt, \'2020-01-01\')) / 3)
                 )
             `)

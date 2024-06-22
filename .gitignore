@@ -8,12 +8,7 @@
 /out/
 
 # data & stuff
-/data/*/*
-!/data/*/.gitkeep
-/etc/*
-!/etc/.gitkeep
-/logs/*
-!/logs/.gitkeep
+/data
 
 # tests & tmp
 /coverage/

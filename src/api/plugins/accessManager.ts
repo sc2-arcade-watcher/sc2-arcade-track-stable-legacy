@@ -1,5 +1,6 @@
 import * as fs from 'fs-extra';
 import * as orm from 'typeorm';
+import { z } from 'zod';
 import fp from 'fastify-plugin';
 import { AppAccount, AccountPrivileges } from '../../entity/AppAccount';
 import { S2Map } from '../../entity/S2Map';
@@ -11,6 +12,7 @@ import { BnAccount } from '../../entity/BnAccount';
 import { PlayerProfileParams, profileHandle } from '../../bnet/common';
 import { realmIdFromLocalProfileId } from '../../common';
 import { S2ProfileAccountLink } from '../../entity/S2ProfileAccountLink';
+import { APIAccess, APIAccessActionPolicy } from '../../model/api-access';
 
 export enum MapAccessAttributes {
     Details,
@@ -25,6 +27,7 @@ export enum ProfileAccessAttributes {
 }
 
 interface IAccessManager {
+    init(): Promise<void>;
     isMapAccessGranted(kind: MapAccessAttributes, mapOrHeadermap: S2Map | S2MapHeader, userAccount?: AppAccount): Promise<boolean>;
     isMapAccessGranted(kind: MapAccessAttributes[], mapOrHeader: S2Map | S2MapHeader, userAccount?: AppAccount): Promise<boolean[]>;
     isProfileAccessGranted(kind: ProfileAccessAttributes, profile: S2Profile | PlayerProfileParams, userAccount?: AppAccount): Promise<boolean>;
@@ -59,9 +62,20 @@ function getEffectiveAccountPreferences(account: BnAccount | null, profile?: S2P
 }
 
 class AccessManager implements IAccessManager {
-    protected customRestrictions = <RestrictionOverrides>fs.readJSONSync('data/config/api-restrictions.json', { encoding: 'utf8' });
+    protected restrictions: z.infer<typeof APIAccess>;
 
     constructor (protected conn: orm.Connection) {
+    }
+
+    async init() {
+        this.restrictions = APIAccess.parse(await fs.readJSON('data/config/api-restrictions.json', { encoding: 'utf8' }));
+    }
+
+    matchRule(phandle: string): APIAccessActionPolicy {
+        for (const rule of this.restrictions.rules!) {
+            if (rule.value && rule.value.indexOf(phandle) === -1) continue;
+            return rule.action;
+        }
     }
 
     // @ts-ignore
@@ -137,10 +151,9 @@ class AccessManager implements IAccessManager {
                 continue;
             }
 
-            const crestrict = this.customRestrictions.profiles[profileHandle(authorProfile)];
-            if (typeof crestrict === 'string') {
-                if (crestrict === 'allow') results.push(true);
-                if (crestrict === 'deny') results.push(false);
+            const crestrict = this.matchRule(profileHandle(authorProfile));
+            if (typeof crestrict !== 'undefined') {
+                results.push(crestrict === APIAccessActionPolicy.Allow ? true : false);
                 continue;
             }
 
@@ -190,10 +203,9 @@ class AccessManager implements IAccessManager {
             return true;
         }
 
-        const crestrict = this.customRestrictions.profiles[profileHandle(profile)];
-        if (typeof crestrict === 'string') {
-            if (crestrict === 'allow') return true;
-            if (crestrict === 'deny') return false;
+        const crestrict = this.matchRule(profileHandle(profile));
+        if (typeof crestrict !== 'undefined') {
+            return crestrict === APIAccessActionPolicy.Allow ? true : false;
         }
 
         const preferences = getEffectiveAccountPreferences(profileBattleAccount);
@@ -237,4 +249,5 @@ declare module 'fastify' {
 
 export default fp(async (server, opts) => {
     server.decorate('accessManager', new AccessManager(server.conn));
+    await server.accessManager.init();
 });

@@ -5,8 +5,8 @@ export abstract class ServiceProcess {
     protected isShuttingDown: boolean = true;
     protected _onDoneEvent: TypedEvent<void>;
 
-    protected abstract async doStart(): Promise<void>;
-    protected abstract async doShutdown(): Promise<void>;
+    protected abstract doStart(): Promise<void>;
+    protected abstract doShutdown(): Promise<void>;
 
     protected getName() {
         return `${this.constructor.name}`;

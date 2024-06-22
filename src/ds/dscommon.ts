@@ -140,7 +140,7 @@ export abstract class GeneralCommand extends Command {
             return await this.exec(msg, args, fromPattern);
         }
         catch (err) {
-            const reportId = createHash('sha1').update(JSON.stringify([err?.name, err?.message, Date.now()])).digest('hex');
+            const reportId = createHash('sha1').update(JSON.stringify([(err as Error)?.name, (err as Error)?.message, Date.now()])).digest('hex');
             logger.error(`Failed to execute command. Report #${reportId}`, err, msg, args);
 
             return msg.reply(stripIndents`
@@ -151,7 +151,7 @@ export abstract class GeneralCommand extends Command {
         }
     }
 
-    public abstract async exec(message: CommandoMessage, args: object | string | string[], fromPattern: boolean): Promise<Message | Message[]>;
+    public abstract exec(message: CommandoMessage, args: object | string | string[], fromPattern: boolean): Promise<Message | Message[]>;
 }
 
 export abstract class BotTask {

@@ -27,7 +27,7 @@ export async function sleepUnless(ms: number, condCheck: () => boolean, inopts: 
             else {
             }
             clearInterval(tim);
-            resolve();
+            resolve(void 0);
         }, opts.sleepInterval);
     });
 }
@@ -221,12 +221,12 @@ export function isAxiosError(err: any): err is AxiosError {
 // ORM stuff
 //
 
-export function isErrDuplicateEntry(err: Error) {
+export function isErrDuplicateEntry(err: Error | unknown) {
     if (!(err instanceof orm.QueryFailedError)) return;
     return (<any>err).code === 'ER_DUP_ENTRY';
 }
 
-export function throwErrIfNotDuplicateEntry(err: Error) {
+export function throwErrIfNotDuplicateEntry(err: Error | unknown) {
     if (isErrDuplicateEntry(err)) return;
     throw err;
 }

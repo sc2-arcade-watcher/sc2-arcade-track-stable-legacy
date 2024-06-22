@@ -28,6 +28,7 @@ import { S2ProfileTrackingRepository } from '../repository/S2ProfileTrackingRepo
 import { ProfileManager } from '../manager/profileManager';
 
 const slotKindMap = {
+    [LobbyPvExSlotKind.None]: S2GameLobbySlotKind.Open,
     [LobbyPvExSlotKind.Computer]: S2GameLobbySlotKind.AI,
     [LobbyPvExSlotKind.Open]: S2GameLobbySlotKind.Open,
     [LobbyPvExSlotKind.Human]: S2GameLobbySlotKind.Human,

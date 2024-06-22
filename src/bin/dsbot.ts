@@ -76,7 +76,7 @@ export class DsBot extends CommandoClient {
         this.on('disconnect', () => logger.warn('Disconnected!'));
         this.on('shardReconnecting', (id) => logger.warn(`Shard reconnecting ${id} ..`));
         this.on('shardError', (err, id) => logger.warn(`Shard error ${id} ..`, err));
-        this.on('shardReady', (id, unavailableGuilds) => logger.info(`Shard ready ${id} , unavailable guilds: ${unavailableGuilds?.size ?? 0}`, unavailableGuilds));
+        this.on('shardReady', (id: number, unavailableGuilds?: Set<string>) => logger.info(`Shard ready ${id} , unavailable guilds: ${unavailableGuilds.size ?? 0}`, unavailableGuilds));
         this.on('rateLimit', (d) => logger.warn('ratelimit', d));
 
         this.on('commandRun', (cmd, p, msg, args) => {

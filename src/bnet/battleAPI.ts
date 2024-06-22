@@ -4,6 +4,8 @@ import * as http from 'http';
 import * as https from 'https';
 import * as pThrottle from 'p-throttle';
 import Axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosTransformer } from 'axios';
+import { SocksProxyAgent, SocksProxyAgentOptions } from 'socks-proxy-agent';
+import * as baseAget from 'agent-base';
 import applyCaseMiddleware from 'axios-case-converter';
 import * as snakecaseKeys from 'snakecase-keys';
 import { GameRegionSite, regionSiteCode } from '../common';
@@ -32,14 +34,25 @@ export interface BattleAPIClientConfig {
         sc2?: BattleAPIGateway;
     };
     region?: GameRegionSite;
+    clientName: string;
     clientId: string;
     clientSecret: string;
 }
 
+export type BattleAPINetworkConfigBase = Pick<AxiosRequestConfig, 'headers' | 'timeout' | 'maxRedirects' | 'cancelToken'>;
+
+export type BattleAPINetworkConfig = BattleAPINetworkConfigBase & {
+    httpAgentOptions?: http.AgentOptions;
+    proxyUri?: string;
+    proxyOptions?: Omit<SocksProxyAgentOptions, keyof http.AgentOptions>;
+};
+
 export interface BattleAPIModuleConfig {
     client: BattleAPIClientConfig;
-    axios: AxiosRequestConfig;
+    network: BattleAPINetworkConfig;
 }
+
+export type BattleAPIRequestConfig = BattleAPINetworkConfigBase;
 
 function gatewayURL(gateway: BattleAPIGateway, region: GameRegionSite) {
     return `https://${gateway.replace('{region}', regionSiteCode(region).toLowerCase())}`;
@@ -49,44 +62,62 @@ abstract class BattleAPIBase {
     readonly mConfig: BattleAPIModuleConfig;
     readonly axios: AxiosInstance;
 
-    constructor(params: { client: BattleAPIClientConfig; axios?: AxiosRequestConfig; }) {
+    constructor(readonly params: BattleAPIModuleConfig) {
         this.mConfig = {
             client: Object.assign(<Partial<BattleAPIClientConfig>>{
                 region: GameRegionSite.EU,
                 gateway: {},
             }, params.client),
-            axios: params.axios ?? {},
+            network: params.network,
         };
         this.mConfig.client.gateway = Object.assign({
             general: '{region}.api.blizzard.com',
             oauth: '{region}.battle.net',
             sc2: '{region}.api.blizzard.com',
-        }, params.client?.gateway ?? {});
+        }, params.client.gateway ?? {});
 
         this.axios = this.createAxios();
     }
 
     protected createAxios() {
-        return Axios.create(Object.assign<AxiosRequestConfig, AxiosRequestConfig>({
-            timeout: 15000,
+        let netAgent: baseAget.Agent | http.Agent;
+        const agentOptions = Object.assign<http.AgentOptions, http.AgentOptions>({
+            keepAlive: false,
+            maxSockets: 20,
+        }, this.mConfig.network.httpAgentOptions ?? {});
+
+        if (this.mConfig.network.proxyUri) {
+            netAgent = new SocksProxyAgent(this.mConfig.network.proxyUri, {
+                ...agentOptions,
+                ...this.mConfig.network.proxyOptions ?? {},
+            });
+        }
+        else {
+            netAgent = new https.Agent(agentOptions);
+        }
+
+        const opts = Object.assign<AxiosRequestConfig, AxiosRequestConfig>({
+            timeout: 20000,
+            maxRedirects: 4,
             baseURL: gatewayURL(this.mConfig.client.gateway.general, this.mConfig.client.region),
-            httpAgent: new http.Agent({
-                keepAlive: false,
-                maxSockets: 20,
-            }),
-            httpsAgent: new https.Agent({
-                keepAlive: false,
-                maxSockets: 20,
-            }),
-            headers: {
-                'Accept-Encoding': 'gzip',
-                'User-Agent': `starc/0.0.0 axios/${axiosVersion}`,
-            },
-        }, this.mConfig.axios ?? {}));
+            httpAgent: netAgent,
+            httpsAgent: netAgent,
+        }, (<Omit<BattleAPINetworkConfigBase, keyof BattleAPINetworkConfig & 'headers'>>this.mConfig.network));
+
+        opts.headers = Object.assign({}, this.mConfig.network?.headers ?? {}, {
+            'Accept-Encoding': 'gzip',
+            'User-Agent': `starc/0.0.0 axios/${axiosVersion}`,
+        });
+
+        return Axios.create(opts);
     }
 
     protected encodeParams(params: qs.ParsedUrlQueryInput) {
         return qs.encode(snakecaseKeys(params));
+    }
+
+    public get fullname(): string {
+        return `${this.mConfig.client.clientName}-${this.mConfig.client.clientId}`;
     }
 }
 
@@ -186,7 +217,11 @@ export class BattleOAuth extends BattleAPIBase {
     }
 }
 
-interface BattleSC2ProfileParams {
+export interface BattleSC2AccountParams {
+    accountId: number
+}
+
+export interface BattleSC2ProfileParams {
     profileId: number;
     regionId: number;
     realmId: number;
@@ -281,13 +316,13 @@ class BattleSC2 extends BattleAPIBase {
         return customAxios;
     }
 
-    async getAccount(accountId: number) {
-        return this.axios.get<BattleSC2ProfileBase[]>(`player/${accountId}`, {
+    async getAccount(params: BattleSC2AccountParams, reqConfig: BattleAPIRequestConfig = {}) {
+        return this.axios.get<BattleSC2ProfileBase[]>(`player/${params.accountId}`, Object.assign({
             transformResponse: [].concat(
                 this.axios.defaults.transformResponse,
                 fixProfileId
             ),
-        });
+        }, reqConfig));
     }
 
     async getProfileSummary(params: BattleSC2ProfileParams) {
@@ -319,13 +354,13 @@ export class BattleAPI {
     public readonly sc2: BattleSC2;
     protected readonly throttle: <Argument extends readonly unknown[], ReturnValue>(function_: () => ReturnValue) => pThrottle.ThrottledFunction<Argument, ReturnValue>;
 
-    constructor(config: BattleAPIClientConfig) {
+    constructor(clientConfig: BattleAPIClientConfig, networkConfig: BattleAPINetworkConfig = {}) {
         const modConfig: BattleAPIModuleConfig = {
-            client: { ...config },
-            axios: { },
+            client: { ...clientConfig },
+            network: { ...networkConfig },
         };
         this.throttle = pThrottle({
-            limit: config.gateway.sc2 === 'starcraft2.blizzard.com/en-us/api' ? 3 : 20,
+            limit: clientConfig.gateway.sc2 === 'starcraft2.blizzard.com/en-us/api' ? 3 : 20,
             interval: 2200,
         });
         this.oauth = new BattleOAuth(modConfig);
@@ -413,7 +448,7 @@ export class BattleAPI {
 
         this.battleTokenRefreshEvent = new TypedEvent();
         try {
-            logger.verbose(`Refreshing Battle token.. region=${this.oauth.mConfig.client.region} client=${this.oauth.mConfig.client.clientId}`);
+            logger.verbose(`Refreshing Battle token.. clientName=${this.oauth.mConfig.client.clientName} clientId=${this.oauth.mConfig.client.clientId}`);
             const tokenInfo = (await this.oauth.acquireToken({ grantType: 'client_credentials' })).data;
             logger.verbose(`Refreshed Battle token, client=${this.oauth.mConfig.client.clientId} accessToken=${tokenInfo.accessToken} expiresIn=${tokenInfo.expiresIn}`);
 
@@ -435,7 +470,7 @@ export class BattleAPI {
 
     protected async readToken(): Promise<string | undefined> {
         try {
-            const accessToken = await fs.readFile(`data/config/.battle_token-${this.oauth.mConfig.client.region}-${this.oauth.mConfig.client.clientId}`, { encoding: 'utf8' });
+            const accessToken = await fs.readFile(`data/config/.battle_token-${this.oauth.fullname}`, { encoding: 'utf8' });
             return accessToken;
         }
         catch (err) {
@@ -444,6 +479,6 @@ export class BattleAPI {
     }
 
     protected async persistToken(accessToken: string) {
-        await fs.writeFile(`data/config/.battle_token-${this.oauth.mConfig.client.region}-${this.oauth.mConfig.client.clientId}`, accessToken, { encoding: 'utf8' });
+        await fs.writeFile(`data/config/.battle_token-${this.oauth.fullname}`, accessToken, { encoding: 'utf8' });
     }
 }
