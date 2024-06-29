@@ -1,5 +1,5 @@
 import { GameRegion, GameLobbyStatus } from '../src/common';
-import { JournalEventKind, GameLobbySlotProfile } from '../src/gametracker';
+import { JournalEventKind, GameLobbySlotProfile } from '../src/journal/gametracker';
 import { prepareJournal } from './thelpers';
 
 describe('fallback to BasicPreview only if it\'s newer', () => {

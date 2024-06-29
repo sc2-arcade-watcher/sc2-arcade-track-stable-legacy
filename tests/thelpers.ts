@@ -1,5 +1,5 @@
 import { GameRegion } from '../src/common';
-import { JournalMultiProcessor } from '../src/gametracker';
+import { JournalMultiProcessor } from '../src/journal/gametracker';
 import { JournalFeed } from '../src/journal/feed';
 
 const TEST_LBSTREAM_SRC = process.env.TEST_LBSTREAM_SRC || '/mnt/sn1/srv/sc2arcade.com/data/lbstream';

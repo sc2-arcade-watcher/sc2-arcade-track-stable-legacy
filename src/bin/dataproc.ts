@@ -3,7 +3,7 @@ import * as orm from 'typeorm';
 import type lruFactory from 'tiny-lru';
 const lru: typeof lruFactory = require('tiny-lru');
 import { GameLobbyStatus } from '../common';
-import { JournalReader, JournalMultiProcessor, JournalEventKind, JournalEventNewLobby, JournalEventCloseLobby, JournalEventUpdateLobbySnapshot, JournalEventUpdateLobbyList, GameLobbyDesc, JournalEventUpdateLobbySlots, JournalEventBase } from '../gametracker';
+import { JournalReader, JournalMultiProcessor, JournalEventKind, JournalEventNewLobby, JournalEventCloseLobby, JournalEventUpdateLobbySnapshot, JournalEventUpdateLobbyList, GameLobbyDesc, JournalEventUpdateLobbySlots, JournalEventBase } from '../journal/gametracker';
 import { JournalFeed } from '../journal/feed';
 import { S2GameLobby } from '../entity/S2GameLobby';
 import { S2Region } from '../entity/S2Region';
