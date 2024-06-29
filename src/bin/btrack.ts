@@ -80,13 +80,17 @@ process.on('unhandledRejection', e => {
         bWorkers.forEach(x => x.bProfUpdateDirector.shutdown());
     });
 
-    let cmds: string[] = [
-        'refresh',
-        'track',
-    ];
+    let cmds: string[] = [];
     if (process.argv.length > 3) {
         cmds = process.argv[3].split(',');
     }
+    else {
+        cmds = [
+            'refresh',
+            'track',
+        ];
+    }
+
     if (cmds.findIndex(x => x === 'eval') !== -1) {
         for (const worker of bWorkers) {
             await worker.bProfUpdateDirector.evaluatePlans();

@@ -1,0 +1,17 @@
+diff --git a/node_modules/@fullstax/p-retry/package.json b/node_modules/@fullstax/p-retry/package.json
+index 1983318..29bd999 100644
+--- a/node_modules/@fullstax/p-retry/package.json
++++ b/node_modules/@fullstax/p-retry/package.json
+@@ -10,11 +10,7 @@
+ 		"email": "sindresorhus@gmail.com",
+ 		"url": "https://sindresorhus.com"
+ 	},
+-	"type": "module",
+-	"exports": {
+-		"import": "./index.js",
+-		"require": "./index.cjs"
+-	},
++	"main": "./index.cjs",
+ 	"types": "./index.d.ts",
+ 	"sideEffects": false,
+ 	"engines": {

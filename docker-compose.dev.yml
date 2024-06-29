@@ -8,35 +8,46 @@ x-service-build: &service_build
   context: .
   target: app-dev
 
+# x-service-node-env: &service_node_env
+#   NODE_OPTIONS: "--enable-source-maps --unhandled-rejections=throw --inspect-brk 0.0.0.0:9229"
+
+x-service-node-expose: &service_node_expose
+  expose:
+    - 9229
 
 services:
   redis:
     networks:
-      - default
-      - dbproxy
+      default: { priority: 20 }
+      dbproxy: { priority: 5 }
 
   mariadb:
     networks:
-      - default
-      - dbproxy
+      default: { priority: 20 }
+      dbproxy: { priority: 5 }
+
+  prepare:
+    <<: [ *service_volumes, *service_node_expose ]
+    build:
+      <<: [ *service_build ]
 
   datahost:
-    <<: [ *service_volumes ]
+    <<: [ *service_volumes, *service_node_expose ]
     build:
       <<: [ *service_build ]
 
   dataproc:
-    <<: [ *service_volumes ]
+    <<: [ *service_volumes, *service_node_expose ]
     build:
       <<: [ *service_build ]
 
   webapi:
-    <<: [ *service_volumes ]
+    <<: [ *service_volumes, *service_node_expose ]
     build:
       <<: [ *service_build ]
     networks:
-      - default
-      - webproxy
+      default: { priority: 20 }
+      webproxy: { priority: 5 }
     labels:
       - "traefik.enable=true"
       # - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
@@ -46,22 +57,22 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.certresolver=cf-dns"
 
   drec:
-    <<: [ *service_volumes ]
+    <<: [ *service_volumes, *service_node_expose ]
     build:
       <<: [ *service_build ]
 
   dsbot:
-    <<: [ *service_volumes ]
+    <<: [ *service_volumes, *service_node_expose ]
     build:
       <<: [ *service_build ]
 
   btrack:
-    <<: [ *service_volumes ]
+    <<: [ *service_volumes, *service_node_expose ]
     build:
       <<: [ *service_build ]
 
   cron:
-    <<: [ *service_volumes ]
+    <<: [ *service_volumes, *service_node_expose ]
     build:
       <<: [ *service_build ]
 

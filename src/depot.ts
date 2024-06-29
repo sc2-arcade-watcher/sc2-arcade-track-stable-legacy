@@ -4,8 +4,9 @@ import * as fs from 'fs-extra';
 import * as os from 'os';
 import { spawn } from 'child_process';
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
-import { execAsync, spawnWaitExit, SpawnWaitResult, retry, isAxiosError, sleep } from './helpers';
+import { execAsync, spawnWaitExit, SpawnWaitResult, isAxiosError, sleep } from './helpers';
 import { logger } from './logger';
+import { retry } from '@app/core/decorator';
 
 export class NestedHashDir {
     constructor (public readonly rootPath: string) {
@@ -57,20 +58,9 @@ export class BattleDepot {
     }
 
     @retry({
-        onFailedAttempt: async err => {
-            const st = Math.min(
-                1000 * Math.pow(err.attemptNumber, 1.10 + (Math.random() * 0.2)),
-                6000
-            );
-
-            if (isAxiosError(err)) {
-                await sleep(st);
-            }
-            else {
-                throw err;
-            }
-        },
-        retries: 3,
+        shouldRetry: error => isAxiosError(error),
+        retries: 4,
+        minTimeout: 3000,
     })
     protected async readFromRemote(region: string, filename: string) {
         return (await axios.get(getDepotURL(region, filename), {

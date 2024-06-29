@@ -47,6 +47,7 @@ logger.add(new transports.Console({
 
 export function setupFileLogger(appName: string) {
     if (process.env['STARC_FILE_LOG_DISABLE'] === '1') return;
+    if (process.stdout.isTTY && typeof process.env['STARC_FILE_LOG_DISABLE'] === 'undefined') return;
     logger.add(new DailyRotateFile({
         level: 'debug',
         filename: `${appName}-%DATE%.log`,

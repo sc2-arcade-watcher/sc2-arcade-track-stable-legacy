@@ -2,7 +2,7 @@
 
 FROM golang:1.18-alpine as s2mdec
 
-RUN --mount=type=cache,target=/var/cache/apk \
+RUN --mount=type=cache,target=/var/cache/apk,sharing=locked  \
     apk add --update \
         git \
         make
@@ -14,9 +14,9 @@ RUN <<EOF
 EOF
 
 
-FROM node:16-alpine as app-dev
+FROM node:18-alpine as app-base
 
-RUN --mount=type=cache,target=/var/cache/apk \
+RUN --mount=type=cache,target=/var/cache/apk,sharing=locked  \
     apk add --update \
         fd \
         ripgrep \
@@ -28,7 +28,9 @@ RUN --mount=type=cache,target=/var/cache/apk \
         patch \
         bash \
         zstd \
-        supercronic
+        supercronic \
+        redis \
+        mariadb-client
 
 WORKDIR /app
 RUN chown node:node /app
@@ -39,13 +41,21 @@ COPY --from=s2mdec --link /go/s2mdec/cmd/s2mdec/s2mdec /usr/local/bin/s2mdec
 CMD ["node"]
 
 
-FROM app-dev as app-prod
+FROM app-base as app-dev
+
+
+
+FROM app-base as app-prod
 
 COPY --chown=node:node package.json yarn.lock ./
 
 RUN --mount=type=cache,target=/tmp/.yarn_cache,uid=1000 \
-    YARN_CACHE_FOLDER=/tmp/.yarn_cache yarn install --pure-lockfile --no-interactive
+    YARN_CACHE_FOLDER=/tmp/.yarn_cache yarn install --pure-lockfile --no-interactive --ignore-scripts
+
+COPY --chown=node:node ./patches /app/patches
+
+RUN yarn run postinstall
 
 COPY --chown=node:node . .
 
-RUN yarn run patch-modules && yarn run build
+RUN yarn run build

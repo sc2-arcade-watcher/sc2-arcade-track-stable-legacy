@@ -13,6 +13,8 @@ services:
       dbproxy:
         priority: 5
 
+  prepare: {}
+
   datahost:
     networks:
       default:

@@ -3,20 +3,25 @@
 x-restart-policy: &restart_policy
   restart: ${APP_RESTART_POLICY-unless-stopped}
 
+x-restart-policy-no: &restart_policy_no
+  restart: "no"
+
 x-service-volumes: &service_volumes
   volumes:
-    - source: ${APP_DATA_DIR-.}/data/config
-      target: /app/data/config
+    - source: ${APP_DATA_DIR:?}/data
+      target: /app/data
       type: bind
-    - source: ${APP_DATA_DIR-.}/data/public
-      target: /app/data/public
-      type: bind
-    - source: ${APP_DATA_DIR-.}/data/lbstream
-      target: /app/data/lbstream
-      type: bind
-    - source: ${APP_DATA_DIR-.}/data/logs
-      target: /app/data/logs
-      type: bind
+
+x-service-depends-on-db: &service_depends_on_db
+  depends_on:
+    redis: { condition: service_started }
+    mariadb: { condition: service_started }
+
+x-service-depends-on-prepare: &service_depends_on_bootstrap
+  depends_on:
+    redis: { condition: service_started }
+    mariadb: { condition: service_started }
+    prepare: { condition: service_completed_successfully }
 
 x-build-secrets: &build_secrets
   ssh:
@@ -29,12 +34,16 @@ x-service-build: &service_build
     <<: [*build_secrets]
 
 x-common-env: &common_env
+  NODE_OPTIONS: "--enable-source-maps --unhandled-rejections=throw"
   ENV: ${ENV:??}
   TZ: ${TZ-UTC}
   LOG_LEVEL: ${LOG_LEVEL-info}
   # ---
-  STARC_SQL_HOST: ${STARC_SQL_HOST:?}
-  STARC_SQL_DATABASE: ${STARC_SQL_DATABASE:?}
+  STARC_SQL_HOST: ${STARC_SQL_HOST-${COMPOSE_PROJECT_NAME:??}-mariadb}
+  STARC_SQL_PORT: ${STARC_SQL_PORT-3306}
+  STARC_SQL_USER: ${STARC_SQL_USER-db}
+  STARC_SQL_PASSWORD: ${STARC_SQL_PASSWORD-db}
+  STARC_SQL_DATABASE: ${STARC_SQL_DATABASE-db}
   # ---
   STARC_QUEUE_REDIS_HOST: ${STARC_QUEUE_REDIS_HOST-redis}
   STARC_QUEUE_REDIS_PORT: ${STARC_QUEUE_REDIS_PORT-6379}
@@ -50,9 +59,6 @@ x-common-env: &common_env
   STARC_WEBAPI_RATE_LIMIT_TIME_WINDOW_SEC: ${STARC_WEBAPI_RATE_LIMIT_TIME_WINDOW_SEC-}
   STARC_WEBAPI_TRUST_PROXY: ${STARC_WEBAPI_TRUST_PROXY-}
   STARC_APP_SECRET: ${STARC_APP_SECRET:??}
-  # ---
-  STARC_BNET_API_CLIENT_ID: ${STARC_BNET_API_CLIENT_ID:??}
-  STARC_BNET_API_CLIENT_SECRET: ${STARC_BNET_API_CLIENT_SECRET:??}
 
 services:
   redis:
@@ -62,7 +68,7 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:??}-redis
     volumes:
       - type: bind
-        source: ${APP_DATA_DIR-.}/data/redis
+        source: ${APP_DATA_DIR:?}/data/redis
         target: /data
 
   mariadb:
@@ -85,83 +91,69 @@ services:
       MARIADB_DISABLE_UPGRADE_BACKUP: ${MARIADB_DISABLE_UPGRADE_BACKUP-1}
     volumes:
       - type: bind
-        source: ${APP_DATA_DIR-.}/data/mysql
+        source: ${APP_DATA_DIR:?}/data/mysql
         target: /var/lib/mysql
 
+  prepare:
+    <<: [ *service_build, *restart_policy_no, *service_volumes, *service_depends_on_db ]
+    command: 'node out/src/bin/prepare.js'
+    container_name: ${COMPOSE_PROJECT_NAME:??}-prepare
+    environment:
+      <<: *common_env
+
   datahost:
-    <<: [ *service_build, *restart_policy, *service_volumes ]
+    <<: [ *service_build, *restart_policy, *service_volumes, *service_depends_on_bootstrap ]
     command: 'node out/src/bin/datahost.js'
     container_name: ${COMPOSE_PROJECT_NAME:??}-datahost
     environment:
       <<: *common_env
     expose:
       - 8089
-    depends_on:
-      redis: { condition: service_started }
-      mariadb: { condition: service_started }
 
   dataproc:
-    <<: [ *service_build, *restart_policy, *service_volumes ]
+    <<: [ *service_build, *restart_policy, *service_volumes, *service_depends_on_bootstrap ]
     command: 'node out/src/bin/dataproc.js'
     container_name: ${COMPOSE_PROJECT_NAME:??}-dataproc
     environment:
       <<: *common_env
-    depends_on:
-      redis: { condition: service_started }
-      mariadb: { condition: service_started }
 
   webapi:
-    <<: [ *service_build, *restart_policy, *service_volumes ]
+    <<: [ *service_build, *restart_policy, *service_volumes, *service_depends_on_bootstrap ]
     command: 'node out/src/bin/webapi.js'
     container_name: ${COMPOSE_PROJECT_NAME:??}-webapi
     environment:
       <<: *common_env
     expose:
       - 8090
-    depends_on:
-      redis: { condition: service_started }
-      mariadb: { condition: service_started }
 
   drec:
-    <<: [ *service_build, *restart_policy, *service_volumes ]
+    <<: [ *service_build, *restart_policy, *service_volumes, *service_depends_on_bootstrap ]
     command: 'node out/src/bin/drec.js'
     container_name: ${COMPOSE_PROJECT_NAME:??}-drec
     environment:
       <<: *common_env
-    depends_on:
-      redis: { condition: service_started }
-      mariadb: { condition: service_started }
 
   dsbot:
-    <<: [ *service_build, *restart_policy, *service_volumes ]
+    <<: [ *service_build, *restart_policy, *service_volumes, *service_depends_on_bootstrap ]
     command: 'node out/src/bin/dsbot.js'
     container_name: ${COMPOSE_PROJECT_NAME:??}-dsbot
     environment:
       <<: *common_env
-    depends_on:
-      redis: { condition: service_started }
-      mariadb: { condition: service_started }
 
   btrack:
-    <<: [ *service_build, *restart_policy, *service_volumes ]
+    <<: [ *service_build, *restart_policy, *service_volumes, *service_depends_on_bootstrap ]
     command: 'node out/src/bin/btrack.js'
     container_name: ${COMPOSE_PROJECT_NAME:??}-btrack
     environment:
       <<: *common_env
-    depends_on:
-      redis: { condition: service_started }
-      mariadb: { condition: service_started }
 
   cron:
-    <<: [ *service_build, *restart_policy, *service_volumes ]
+    <<: [ *service_build, *restart_policy, *service_volumes, *service_depends_on_bootstrap ]
     init: true
     command: ['supercronic', '/app/cron/node']
     container_name: ${COMPOSE_PROJECT_NAME:??}-cron
     environment:
       <<: *common_env
-    depends_on:
-      redis: { condition: service_started }
-      mariadb: { condition: service_started }
 
 networks:
   default:

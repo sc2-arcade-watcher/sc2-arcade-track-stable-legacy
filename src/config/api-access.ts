@@ -5,6 +5,8 @@ export enum APIAccessActionPolicy {
     Deny = 'deny',
 }
 
+const schProfileHandle = z.string().regex(/^\d+-S2-\d-\d+$/);
+
 export const APIAccess = z
     .object({
         // profiles: z.map(z.string(), z.nativeEnum(APIAccessActionPolicy)),
@@ -12,7 +14,7 @@ export const APIAccess = z
             z.object({
                 name: z.string().min(1),
                 // match: z.string().optional(),
-                value: z.array(z.string().regex(/^\d+-S2-\d-\d+$/)).optional(),
+                value: z.array(schProfileHandle).optional().transform((v) => new Set(v)),
                 action: z.nativeEnum(APIAccessActionPolicy),
             })
         )

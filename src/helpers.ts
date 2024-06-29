@@ -1,9 +1,10 @@
 import * as util from 'util';
 import * as childProc from 'child_process';
-import * as pRetry from 'p-retry';
 import * as orm from 'typeorm';
 import { isPromise, logger } from './logger';
 import { AxiosError } from 'axios';
+import * as assert from 'node:assert';
+import * as mysql2 from 'mysql2';
 
 export const sleep = util.promisify(setTimeout);
 
@@ -100,6 +101,7 @@ export const execAsync = util.promisify(childProc.exec);
 export interface SpawnWaitOptions {
     captureStdout?: boolean;
     captureStderr?: boolean;
+    checkStatus?: boolean | ((code: number) => boolean);
 }
 
 export interface SpawnWaitResult<T> {
@@ -115,6 +117,7 @@ export function spawnWaitExit<T extends childProc.ChildProcess>(proc: T, opts: S
     const stderr: string[] = [];
 
     if (opts.captureStdout) {
+        assert.ok(typeof proc.stdout !== 'undefined');
         proc.stdout!.on('data', buff => {
             if (buff instanceof Buffer) {
                 stdout.push(buff.toString('utf8'));
@@ -122,6 +125,7 @@ export function spawnWaitExit<T extends childProc.ChildProcess>(proc: T, opts: S
         });
     }
     if (opts.captureStderr) {
+        assert.ok(typeof proc.stderr !== 'undefined');
         proc.stderr!.on('data', buff => {
             if (buff instanceof Buffer) {
                 stderr.push(buff.toString('utf8'));
@@ -135,13 +139,31 @@ export function spawnWaitExit<T extends childProc.ChildProcess>(proc: T, opts: S
                 await new Promise(resolve => { proc.stdout!.once('close', resolve); });
             }
 
-            resolve({
+            const res: SpawnWaitResult<T> = {
                 proc,
                 rcode: code,
                 signal,
                 stdout: opts.captureStdout ? stdout.join('') : void 0,
                 stderr: opts.captureStderr ? stderr.join('') : void 0,
-            });
+            };
+
+            let successful: boolean;
+            if (typeof opts.checkStatus !== 'undefined') {
+                if (typeof opts.checkStatus === 'boolean') {
+                    successful = opts.checkStatus ? code === 0 : true;
+                }
+                else {
+                    successful = opts.checkStatus(code);
+                }
+            }
+
+            if (typeof successful === 'boolean' && successful === false) {
+                const err = Object.assign(new Error(`unsuccessful proc status code=${code})`), res);
+                reject(err);
+            }
+            else {
+                resolve(res);
+            }
         });
     });
 }
@@ -187,16 +209,6 @@ export async function systemdNotifyReady() {
     await systemdNotify('READY');
 }
 
-export function retry(options?: pRetry.Options) {
-    return function (target: any, propertyKey: string, descriptor: PropertyDescriptor) {
-        const fn = <Function>descriptor.value;
-
-        descriptor.value = function(this: any, ...args: any[]) {
-            return pRetry(input => fn.apply(this, args), options);
-        };
-    };
-}
-
 export function atob(value: string): string {
     return Buffer.from(value, 'base64').toString();
 }
@@ -207,6 +219,31 @@ export function btoa(value: string): string {
 
 export function deepCopy<T>(a: T): T {
     return JSON.parse(JSON.stringify(a));
+}
+
+export function getEnv(name: string, defValue?: string, opts?: { requireNonEmpty?: boolean }) {
+    let value = process.env[name];
+
+    if (typeof value !== 'undefined') {
+        if (opts?.requireNonEmpty && value.length <= 0) {
+            if (typeof defValue === 'undefined') {
+                throw new Error(`expected env "${name}" to not be empty`);
+            }
+            else {
+                value = defValue;
+            }
+        }
+    }
+    else {
+        if (defValue) {
+            value = defValue
+        }
+        else {
+            throw new Error(`expected env "${name}" to be defined`);
+        }
+    }
+
+    return value;
 }
 
 //
@@ -221,11 +258,30 @@ export function isAxiosError(err: any): err is AxiosError {
 // ORM stuff
 //
 
+declare module 'typeorm' {
+    export interface MysqlQueryError extends Omit<mysql2.QueryError, 'code'> {
+        // https://github.com/sidorares/node-mysql2/blob/a14f35429445a4e42c2b1978426daee8b1e07a88/lib/constants/errors.js#L3
+        code?: 'ER_DUP_ENTRY' | 'ER_LOCK_DEADLOCK';
+    }
+};
+
+function isOrmQueryFailerError(err: Error | unknown): err is orm.QueryFailedError {
+    return err instanceof orm.QueryFailedError;
+}
+
+export function isOrmError(err: Error | unknown): err is orm.MysqlQueryError {
+    if (!isOrmQueryFailerError(err)) return;
+    assert.ok(typeof (err as orm.MysqlQueryError).code === 'string');
+    return true;
+}
+
+/** @deprecated */
 export function isErrDuplicateEntry(err: Error | unknown) {
     if (!(err instanceof orm.QueryFailedError)) return;
     return (<any>err).code === 'ER_DUP_ENTRY';
 }
 
+/** @deprecated */
 export function throwErrIfNotDuplicateEntry(err: Error | unknown) {
     if (isErrDuplicateEntry(err)) return;
     throw err;

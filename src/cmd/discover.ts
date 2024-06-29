@@ -1,3 +1,4 @@
+import * as assert from 'node:assert';
 import * as orm from 'typeorm';
 import * as program from 'commander';
 import pQueue from 'p-queue';
@@ -5,52 +6,26 @@ import { S2Profile } from '../entity/S2Profile';
 import { logger } from '../logger';
 import { BattleAPI, BattleAPIGateway } from '../bnet/battleAPI';
 import { PlayerProfileParams, profileHandle } from '../bnet/common';
-import { retry, isAxiosError, sleep, throwErrIfNotDuplicateEntry } from '../helpers';
+import { isAxiosError, sleep, throwErrIfNotDuplicateEntry } from '../helpers';
 import { BattleDataUpdater, getAvatarIdentifierFromUrl } from '../bnet/battleData';
 import { ProfileManager } from '../manager/profileManager';
-import { GameRegionSite } from '../common';
+import { GameRegion, GameRegionSite, regionSiteCode } from '../common';
 
 class BattleDiscovery {
     protected bAPI: BattleAPI;
 
-    constructor(gateway: BattleAPIGateway) {
+    constructor(opts: { gateway: BattleAPIGateway, region: GameRegionSite }) {
         this.bAPI = new BattleAPI({
             clientName: 'discovery',
             gateway: {
-                sc2: gateway,
+                sc2: opts.gateway,
             },
-            region: GameRegionSite.EU,
-            clientId: process.env.STARC_BNET_API_CLIENT_ID,
-            clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
+            region: opts.region,
+            clientId: process.env.STARC_BNET_API_CLIENT_ID || assert.fail('env missing: API client_id'),
+            clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET || assert.fail('env missing: API client_secret'),
         });
     }
 
-    @retry({
-        onFailedAttempt: async err => {
-            if (isAxiosError(err) && (err.response?.status === 404 || err.response?.status === 500 || err.response?.status === 429)) {
-                if (
-                    err.response?.status === 404 &&
-                    (
-                        err.config.baseURL.indexOf('api.blizzard.com') !== -1 ||
-                        err.config.baseURL.indexOf('gateway.battlenet.com.cn') !== -1
-                    )
-                ) {
-                    throw err;
-                }
-
-                const st = Math.min(
-                    1000 * Math.pow(err.attemptNumber, 1.10 + (Math.random() * 0.2)),
-                    6000
-                );
-                logger.debug(`failed attempt ${err.attemptNumber} retry in ${st}ms`);
-                await sleep(st);
-            }
-            else {
-                throw err;
-            }
-        },
-        retries: 2,
-    })
     async retrieveProfileMeta(params: PlayerProfileParams) {
         return (await this.bAPI.sc2.getProfileMeta(params)).data;
     }
@@ -99,10 +74,13 @@ program.command('discover:profile')
             concurrency: cmd.concurrency,
         });
 
-        let regionId = cmd.region;
+        const regionId = Array.from(Object.values(GameRegion)).filter(x => typeof x !== 'number').map<GameRegion>(x => (GameRegion as any))[cmd.region];
         let realmId = 0;
         let profileId = Math.max(cmd.offset - 1, 0);
-        const bDiscovery = new BattleDiscovery(gateway);
+        const bDiscovery = new BattleDiscovery({
+            gateway: gateway,
+            region: GameRegionSite[GameRegion[regionId] as keyof typeof GameRegionSite],
+        });
         const activeJobIds = new Set<number>();
 
         function fetchNext() {

@@ -1,4 +1,5 @@
 import * as orm from 'typeorm';
+import * as assert from 'node:assert';
 import type lruFactory from 'tiny-lru';
 const lru: typeof lruFactory = require('tiny-lru');
 import { BattleAPI, BattleUserInfo, BattleSC2ProfileBase, BattleSC2MatchEntry } from './battleAPI';
@@ -6,20 +7,19 @@ import { BnAccount } from '../entity/BnAccount';
 import { profileHandle } from './common';
 import { S2Profile } from '../entity/S2Profile';
 import { S2ProfileBattleTracking } from '../entity/S2ProfileBattleTracking';
-import { isAxiosError, isErrDuplicateEntry, retry, sleep } from '../helpers';
+import { isAxiosError } from '../helpers';
 import { logger } from '../logger';
 import { S2ProfileMatch, S2MatchSpeed, S2MatchDecision, S2MatchType } from '../entity/S2ProfileMatch';
 import { S2Map, S2MapType } from '../entity/S2Map';
 import { S2MapLocale } from '../entity/S2MapLocale';
 import { oneLine } from 'common-tags';
-import { GameRegion, GameLocale, GameLocaleFlag, GameRegionSite } from '../common';
+import { GameRegion, GameLocale, GameLocaleFlag, GameRegionSite, regionSiteCode } from '../common';
 import { S2ProfileMatchMapName } from '../entity/S2ProfileMatchMapName';
-import { S2ProfileBattleTrackingRepository } from '../repository/S2ProfileBattleTrackingRepository';
-import { S2ProfileRepository } from '../repository/S2ProfileRepository';
 import { S2ProfileAccountLink } from '../entity/S2ProfileAccountLink';
 import { AxiosError } from 'axios';
 import { subDays } from 'date-fns';
 import { ProfileManager } from '../manager/profileManager';
+import { registeredConfigSchemas } from '../config';
 
 const reSpecialChars = /[^a-z0-9]+/g;
 
@@ -471,68 +471,68 @@ export interface BattleUpdatedProfileCommon {
     mapNames: S2ProfileMatchMapName[];
 }
 
-export interface BattleDataUpdateOptions {
-    // battleAPIOptions: BattleAPIModuleConfig;
-}
-
 export class BattleDataUpdater {
-    protected bAPIEntry = this.prepareBattleAPIWorkers();
-    protected bMapper = new BattleMatchEntryMapper(this.conn);
-    protected opts: BattleDataUpdateOptions = {
-    };
+    protected readonly cfgDef = registeredConfigSchemas['battle-webapi'];
+    protected readonly config = this.readConfig();
 
-    constructor (protected conn: orm.Connection, opts?: Partial<BattleDataUpdateOptions>) {
-        if (opts) {
-            Object.assign(this.opts, opts);
-        }
+    protected readonly bAPIEntry: ReadonlyMap<string, BattleAPI>;
+    protected readonly bAPIPub: BattleAPI = new BattleAPI({
+        clientName: 'default_pub',
+        clientId: '',
+        clientSecret: '',
+        gateway: { sc2: 'starcraft2.blizzard.com/en-us/api' },
+    });
+    protected readonly bAPIBest: BattleAPI[] = [];
+
+    protected bMapper = new BattleMatchEntryMapper(this.conn);
+
+    constructor (protected conn: orm.Connection) {
+        this.bAPIEntry = this.prepareBattleAPIWorkers();
+        this.bAPIBest = Array.from(this.bAPIEntry.values())
+            .filter(x => x.sc2.mConfig.client.region === this.config.preferredGameRegionSite)
+            .filter(x => typeof x.sc2.axios.defaults.proxy === 'undefined' && x != this.bAPIPub)
+        ;
+        assert.ok(this.bAPIBest.length > 0, `couldn't determine best BattleAPI client to use`);
+    }
+
+    protected readConfig() {
+        return this.cfgDef.type.parse(this.cfgDef.readContentSync());
     }
 
     protected prepareBattleAPIWorkers() {
-        return {
-            pub: new BattleAPI({
-                clientName: 'pub_default',
-                clientId: '',
-                clientSecret: '',
-                gateway: { sc2: 'starcraft2.blizzard.com/en-us/api' },
-            }),
-            us: new BattleAPI({
-                clientName: 'us_default',
-                clientId: process.env.STARC_BNET_API_CLIENT_ID,
-                clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
-                gateway: { sc2: '{region}.api.blizzard.com' },
-                region: GameRegionSite.US,
-            }),
-            eu: new BattleAPI({
-                clientName: 'eu_default',
-                clientId: process.env.STARC_BNET_API_CLIENT_ID,
-                clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
-                gateway: { sc2: '{region}.api.blizzard.com' },
-                region: GameRegionSite.EU,
-            }),
-            kr: new BattleAPI({
-                clientName: 'kr_default',
-                clientId: process.env.STARC_BNET_API_CLIENT_ID,
-                clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
-                gateway: { sc2: '{region}.api.blizzard.com' },
-                region: GameRegionSite.KR,
-            }),
-            // tw: new BattleAPI({
-            //     clientId: process.env.STARC_BNET_API_CLIENT_ID,
-            //     clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
-            //     gateway: { sc2: '{region}.api.blizzard.com' },
-            //     region: GameRegionSite.TW,
-            // }),
-            // cn: new BattleAPI({
-            //     clientId: process.env.STARC_BNET_API_CLIENT_ID,
-            //     clientSecret: process.env.STARC_BNET_API_CLIENT_SECRET,
-            //     gateway: { sc2: 'gateway.battlenet.com.cn' },
-            //     region: GameRegionSite.CN,
-            // }),
-        };
+        const clientMap = new Map<string, BattleAPI>();
+
+        clientMap.set(this.bAPIPub.sc2.clientName, this.bAPIPub);
+
+        for (const item of this.config.clients) {
+            if (!item.active) continue;
+
+            for (const region of item.region) {
+                const itemClient = new BattleAPI({
+                    // clientName: `${region.toLowerCase()}_${}`,
+                    clientName: `${item.name}_${region}`,
+                    clientId: item.client.id,
+                    clientSecret: item.client.secret,
+                    region: region,
+                }, item.network ?? {});
+                clientMap.set(itemClient.sc2.clientName, itemClient);
+            }
+        }
+
+        return clientMap as ReadonlyMap<string, BattleAPI>;
     }
 
-    protected getBestClient() {
-        return this.bAPIEntry.eu;
+    public getBestClient() {
+        return this.bAPIBest[0];
+    }
+
+    public getClientForRegion(region: GameRegion) {
+        const matchedClients = Array.from(this.bAPIEntry.values())
+            .filter(x => x.sc2.mConfig.client.region === regionSiteCode(region) && x != this.bAPIPub)
+            .sort((a, b) => a.stats.requestsSentSucceed - b.stats.requestsSentSucceed)
+        ;
+        assert.ok(matchedClients.length > 0, `couldn't find matching Battle.net client for region=${regionSiteCode(region)}`);
+        return matchedClients[0];
     }
 
     protected getClientForProfile(profile: S2Profile) {
@@ -541,7 +541,7 @@ export class BattleDataUpdater {
         );
 
         if (
-            preferPublic &&
+            preferPublic && this.bAPIPub &&
             (
                 (
                     typeof profile.battleTracking?.battleAPIErrorCounter === 'number' &&
@@ -552,28 +552,10 @@ export class BattleDataUpdater {
                 )
             )
         ) {
-            return this.bAPIEntry.pub;
+            return this.bAPIPub;
         }
 
-        switch (profile.regionId) {
-            case GameRegion.US: {
-                return this.bAPIEntry.us;
-            }
-            case GameRegion.EU: {
-                return this.bAPIEntry.eu;
-            }
-            case GameRegion.KR: {
-                return this.bAPIEntry.kr;
-            }
-            // case GameRegion.CN: {
-            //     return this.bAPIEntry.cn;
-            //     // TW gateway supports CN and is faster to respond
-            //     return this.bAPIEntry.tw;
-            // }
-            default: {
-                throw new Error(`region ${profile.regionId} not supported`);
-            }
-        }
+        return this.getClientForRegion(profile.regionId);
     }
 
     protected async updateAccountProfiles(bnAccount: BnAccount) {
@@ -895,7 +877,7 @@ export class BattleDataUpdater {
             result.updatedBattleTracking.matchHistoryUpdatedAt = dateOfRequest;
 
             if (
-                (profile.battleTracking.publicGatewaySince && bAPI !== this.bAPIEntry.pub) &&
+                (profile.battleTracking.publicGatewaySince && bAPI !== this.bAPIPub) &&
                 (profile.battleTracking.battleAPIErrorCounter > 0 && typeof result.updatedBattleTracking.battleAPIErrorCounter === 'undefined')
             ) {
                 logger.verbose(`Resetting publicGatewaySince on ${profile.nameAndId}, value at ${profile.battleTracking.battleAPIErrorCounter}, set since ${profile.battleTracking.publicGatewaySince?.toISOString()}`);

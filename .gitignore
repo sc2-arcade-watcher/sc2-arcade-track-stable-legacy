@@ -1,5 +1,5 @@
 # non-standard config
-/.vscode/
+/.vscode/launch.json
 
 # deps
 /node_modules/
@@ -16,6 +16,7 @@
 /tests/dbg/
 
 # env & docker
-.env*
-!.env-example
+.env
+.env.*
+!.env.example
 docker-compose.override*.yml

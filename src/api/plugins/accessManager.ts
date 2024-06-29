@@ -12,7 +12,8 @@ import { BnAccount } from '../../entity/BnAccount';
 import { PlayerProfileParams, profileHandle } from '../../bnet/common';
 import { realmIdFromLocalProfileId } from '../../common';
 import { S2ProfileAccountLink } from '../../entity/S2ProfileAccountLink';
-import { APIAccess, APIAccessActionPolicy } from '../../model/api-access';
+import { APIAccessActionPolicy } from '../../config/api-access';
+import { registeredConfigSchemas } from '../../config';
 
 export enum MapAccessAttributes {
     Details,
@@ -62,18 +63,22 @@ function getEffectiveAccountPreferences(account: BnAccount | null, profile?: S2P
 }
 
 class AccessManager implements IAccessManager {
-    protected restrictions: z.infer<typeof APIAccess>;
+    protected readonly cfgDef = registeredConfigSchemas['api-access'];
+    protected readonly restrictions = this.readConfig();
 
-    constructor (protected conn: orm.Connection) {
+    constructor(protected conn: orm.Connection) {
+    }
+
+    protected readConfig() {
+        return this.cfgDef.type.parse(this.cfgDef.readContentSync());
     }
 
     async init() {
-        this.restrictions = APIAccess.parse(await fs.readJSON('data/config/api-restrictions.json', { encoding: 'utf8' }));
     }
 
-    matchRule(phandle: string): APIAccessActionPolicy {
+    matchRule(phandle: string) {
         for (const rule of this.restrictions.rules!) {
-            if (rule.value && rule.value.indexOf(phandle) === -1) continue;
+            if (rule.value && !rule.value.has(phandle)) continue;
             return rule.action;
         }
     }

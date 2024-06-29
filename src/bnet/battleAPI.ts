@@ -42,7 +42,7 @@ export interface BattleAPIClientConfig {
 export type BattleAPINetworkConfigBase = Pick<AxiosRequestConfig, 'headers' | 'timeout' | 'maxRedirects' | 'cancelToken'>;
 
 export type BattleAPINetworkConfig = BattleAPINetworkConfigBase & {
-    httpAgentOptions?: http.AgentOptions;
+    httpAgent?: http.AgentOptions;
     proxyUri?: string;
     proxyOptions?: Omit<SocksProxyAgentOptions, keyof http.AgentOptions>;
 };
@@ -54,7 +54,13 @@ export interface BattleAPIModuleConfig {
 
 export type BattleAPIRequestConfig = BattleAPINetworkConfigBase;
 
-function gatewayURL(gateway: BattleAPIGateway, region: GameRegionSite) {
+function gatewayURL(gateway: BattleAPIGateway, region?: GameRegionSite) {
+    if (typeof region === undefined) {
+        if (gateway.includes('{region}')) {
+            logger.error(`gateway URL invalid, missing {region} token for ${gateway}`);
+        }
+        return `https://${gateway}`;
+    }
     return `https://${gateway.replace('{region}', regionSiteCode(region).toLowerCase())}`;
 }
 
@@ -84,7 +90,7 @@ abstract class BattleAPIBase {
         const agentOptions = Object.assign<http.AgentOptions, http.AgentOptions>({
             keepAlive: false,
             maxSockets: 20,
-        }, this.mConfig.network.httpAgentOptions ?? {});
+        }, this.mConfig.network.httpAgent ?? {});
 
         if (this.mConfig.network.proxyUri) {
             netAgent = new SocksProxyAgent(this.mConfig.network.proxyUri, {
@@ -96,15 +102,15 @@ abstract class BattleAPIBase {
             netAgent = new https.Agent(agentOptions);
         }
 
-        const opts = Object.assign<AxiosRequestConfig, AxiosRequestConfig>({
-            timeout: 20000,
-            maxRedirects: 4,
+        const opts: AxiosRequestConfig = {
+            timeout: this.mConfig.network.timeout ?? 20000,
+            maxRedirects: this.mConfig.network.maxRedirects ?? 4,
             baseURL: gatewayURL(this.mConfig.client.gateway.general, this.mConfig.client.region),
             httpAgent: netAgent,
             httpsAgent: netAgent,
-        }, (<Omit<BattleAPINetworkConfigBase, keyof BattleAPINetworkConfig & 'headers'>>this.mConfig.network));
+        };
 
-        opts.headers = Object.assign({}, this.mConfig.network?.headers ?? {}, {
+        opts.headers = Object.assign({}, this.mConfig.network.headers ?? {}, {
             'Accept-Encoding': 'gzip',
             'User-Agent': `starc/0.0.0 axios/${axiosVersion}`,
         });
@@ -114,6 +120,10 @@ abstract class BattleAPIBase {
 
     protected encodeParams(params: qs.ParsedUrlQueryInput) {
         return qs.encode(snakecaseKeys(params));
+    }
+
+    public get clientName(): string {
+        return `${this.mConfig.client.clientName}`;
     }
 
     public get fullname(): string {
@@ -129,6 +139,7 @@ export interface BattleErrorResponse {
 export type BattleGrantType = 'authorization_code' | 'client_credentials';
 
 export enum BattleAuthScope {
+    OpenID = 'openid',
     SC2Profile = 'sc2.profile',
 }
 
@@ -150,10 +161,15 @@ export interface BattleAuthClientParams extends BattleAuthCodeBase {
 export interface BattleAuthResponse {
     accessToken: string;
     tokenType: 'bearer';
+    /** expiration in seconds */
     expiresIn: number;
-    // this should actually be array, transformed from space delimeted string on axios side
-    // but we only care about sc2.profile
-    scope?: BattleAuthScope;
+    /** `clientId` (if auth via `client_credentials`) ; `accountId` (if auth via `authorization_code`) */
+    sub: string;
+    /** only if auth via `authorization_code` */
+    id_token?: string;
+    // FIXME: this should actually be array, transformed from space delimeted string on axios side, but we only care about sc2.profile
+    /** only if auth via `authorization_code` */
+    scope?: string;
 }
 
 export interface BattleTokenStatus {
@@ -349,9 +365,18 @@ class BattleSC2 extends BattleAPIBase {
 
 
 export class BattleAPI {
-    protected battleTokenRefreshEvent: TypedEvent<string> = void 0;
+    protected battleTokenRefreshEvent: TypedEvent<BattleAuthResponse> = void 0;
+    protected readonly _stats/* : {
+        requestsSend: number;
+    } */ = {
+        requestsSentTotal: 0,
+        requestsSentSucceed: 0,
+        requestsSentFailed: 0,
+    };
+
     public readonly oauth: BattleOAuth;
     public readonly sc2: BattleSC2;
+
     protected readonly throttle: <Argument extends readonly unknown[], ReturnValue>(function_: () => ReturnValue) => pThrottle.ThrottledFunction<Argument, ReturnValue>;
 
     constructor(clientConfig: BattleAPIClientConfig, networkConfig: BattleAPINetworkConfig = {}) {
@@ -359,30 +384,47 @@ export class BattleAPI {
             client: { ...clientConfig },
             network: { ...networkConfig },
         };
+
+        const isWebGateway = modConfig.client.gateway?.sc2 === 'starcraft2.blizzard.com/en-us/api';
+
         this.throttle = pThrottle({
-            limit: clientConfig.gateway.sc2 === 'starcraft2.blizzard.com/en-us/api' ? 3 : 20,
+            limit: isWebGateway ? 3 : 20,
             interval: 2200,
+            strict: true,
         });
         this.oauth = new BattleOAuth(modConfig);
         this.sc2 = new BattleSC2(modConfig);
 
         this.sc2.axios.interceptors.request.use(async (config: AxiosRequestConfig) => {
+            this._stats.requestsSentTotal += 1;
+
+            if (!isWebGateway && typeof this.sc2.axios.defaults.headers['Authorization'] === 'undefined') {
+                const tokenInfo = await this.readOrRefreshToken();
+                if (typeof tokenInfo !== undefined) {
+                    this.sc2.axios.defaults.headers['Authorization'] = `Bearer ${tokenInfo.accessToken}`;
+                }
+            }
+
             return this.throttle((async (config: AxiosRequestConfig) => config).bind(this, config))();
         });
 
         this.sc2.axios.interceptors.response.use((response) => {
+            this._stats.requestsSentSucceed += 1;
+
             const retryAttempt = (response.config as any).retryAttempt || 0;
             const url = [(response.config.baseURL || ''), '/', this.sc2.axios.getUri(response.config)].join('');
-            logger.verbose(`bAPI received url=${url} status=${response.status} retry=${retryAttempt}`);
+            logger.verbose(`bAPI received response clientName=${this.sc2.clientName} url=${url} status=${response.status} retry=${retryAttempt}`);
             return response;
         }, async (error) => {
+            this._stats.requestsSentFailed += 1;
+
             if (isAxiosError(error)) {
                 const url = [(error.config.baseURL || ''), '/', this.sc2.axios.getUri(error.config)].join('');
 
-                const isWebGateway = error.config.baseURL?.startsWith(gatewayURL('starcraft2.blizzard.com/en-us/api', GameRegionSite.US));
+                // const isWebGateway = Boolean(error.config.baseURL?.startsWith(gatewayURL('starcraft2.blizzard.com/en-us/api')));
 
                 if ((error.config as any).retryAttempt && (error.config as any).retryAttempt > (isWebGateway ? 7 : 5)) {
-                    logger.warn(`exceeded retry limit url=${url} errCode=${error?.code} status=${error?.response?.status}`);
+                    logger.warn(`bAPI exceeded retry limit clientName=${this.sc2.clientName} url=${url} errCode=${error?.code} status=${error?.response?.status}`);
                     throw error;
                 }
                 (error.config as any).retryAttempt = ((error.config as any).retryAttempt ?? 0) + 1;
@@ -400,12 +442,11 @@ export class BattleAPI {
                 }
                 else {
                     if (error?.response?.status === 401) {
-                        logger.verbose(`Battle accessToken expired? request aborted ..`);
-                        const accessToken = await this.refreshToken();
+                        const accessToken = await this.refreshToken(true);
                         if (!accessToken) {
                             throw error;
                         }
-                        error.config.headers['Authorization'] = `Bearer ${accessToken}`;
+                        error.config.headers['Authorization'] = this.sc2.axios.defaults.headers['Authorization'];
                     }
                     else if (error?.response?.status === 429) {
                         await sleep(2000 * Math.pow((error.config as any).retryAttempt, 1.4));
@@ -439,28 +480,73 @@ export class BattleAPI {
         });
     }
 
-    async refreshToken(): Promise<string | undefined> {
+    public get stats() {
+        return { ...this._stats };
+    }
+
+
+    protected get tokenFilename(): string {
+        return `data/config/.battle_token-${this.sc2.fullname}`;
+    }
+
+    protected async readOrRefreshToken() {
+        if (this.battleTokenRefreshEvent) {
+            return (new Promise<BattleAuthResponse>((resolve, reject) => {
+                this.battleTokenRefreshEvent.once((ev) => { resolve(ev); });
+            }));
+        }
+        else {
+            this.battleTokenRefreshEvent = new TypedEvent();
+        }
+
+        let tokenInfo = await this.readToken();
+
+        if (tokenInfo) {
+            this.battleTokenRefreshEvent.emit(tokenInfo);
+            this.battleTokenRefreshEvent = void 0;
+        }
+        else {
+            const tempEvent = this.battleTokenRefreshEvent;
+            this.battleTokenRefreshEvent = void 0;
+            tokenInfo = await this.refreshToken(false);
+            tempEvent.emit(tokenInfo);
+        }
+
+        return tokenInfo;
+    }
+
+    protected async refreshToken(expired: boolean = false): Promise<BattleAuthResponse | undefined> {
         if (this.battleTokenRefreshEvent) {
             return (new Promise((resolve, reject) => {
                 this.battleTokenRefreshEvent.once((ev) => { resolve(ev); });
             }));
         }
+        else {
+            this.battleTokenRefreshEvent = new TypedEvent();
+        }
 
-        this.battleTokenRefreshEvent = new TypedEvent();
         try {
-            logger.verbose(`Refreshing Battle token.. clientName=${this.oauth.mConfig.client.clientName} clientId=${this.oauth.mConfig.client.clientId}`);
+            if (expired) {
+                try {
+                    await fs.remove(this.tokenFilename);
+                }
+                catch {}
+                logger.verbose(`[bAPI] battle accessToken expired, clientName=${this.sc2.clientName}`);
+            }
+
+            logger.verbose(`[bAPI] Refreshing Battle token.. clientName=${this.sc2.clientName} clientId=${this.sc2.mConfig.client.clientId}`);
             const tokenInfo = (await this.oauth.acquireToken({ grantType: 'client_credentials' })).data;
-            logger.verbose(`Refreshed Battle token, client=${this.oauth.mConfig.client.clientId} accessToken=${tokenInfo.accessToken} expiresIn=${tokenInfo.expiresIn}`);
+            logger.verbose(`[bAPI] Refreshed Battle token, clientName=${this.sc2.clientName} clientId=${this.sc2.mConfig.client.clientId} accessToken=${tokenInfo.accessToken} expiresIn=${tokenInfo.expiresIn}`);
 
             this.sc2.axios.defaults.headers['Authorization'] = `Bearer ${tokenInfo.accessToken}`;
 
-            await this.persistToken(tokenInfo.accessToken);;
-            this.battleTokenRefreshEvent.emit(tokenInfo.accessToken);
+            await this.persistToken(tokenInfo);
+            this.battleTokenRefreshEvent.emit(tokenInfo);
 
-            return tokenInfo.accessToken;
+            return tokenInfo;
         }
         catch (err) {
-            logger.error(`Failed to refresh token`, err);
+            logger.error(`[bAPI] Failed to refresh token, clientName=${this.sc2.clientName}`, err);
             this.battleTokenRefreshEvent.emit(void 0);
         }
         finally {
@@ -468,17 +554,31 @@ export class BattleAPI {
         }
     }
 
-    protected async readToken(): Promise<string | undefined> {
+    protected async readToken(): Promise<BattleAuthResponse | undefined> {
         try {
-            const accessToken = await fs.readFile(`data/config/.battle_token-${this.oauth.fullname}`, { encoding: 'utf8' });
-            return accessToken;
+            const diffMinutes = (Date.now() - (await fs.stat(this.tokenFilename)).mtime.getTime()) / (1000 * 3600);
+            const tokenInfo: BattleAuthResponse = await fs.readJSON(this.tokenFilename, { encoding: 'utf8' });
+
+            if (typeof tokenInfo !== 'object') {
+                logger.warn(`[bAPI] token likely invalid, clientName=${this.sc2.clientName}`);
+                await fs.remove(this.tokenFilename);
+                return;
+            }
+
+            if ((diffMinutes - 3600) >= (tokenInfo?.expiresIn ?? (3600 * 24))) {
+                logger.warn(`[bAPI] token likely expired, clientName=${this.sc2.clientName} diffMinutes=${diffMinutes}`);
+                await fs.remove(this.tokenFilename);
+                return;
+            }
+
+            return tokenInfo;
         }
         catch (err) {
-            logger.error(`Failed to read token`, err);
+            logger.warn(`[bAPI] Failed to read token, clientName=${this.sc2.clientName}`, err);
         }
     }
 
-    protected async persistToken(accessToken: string) {
-        await fs.writeFile(`data/config/.battle_token-${this.oauth.fullname}`, accessToken, { encoding: 'utf8' });
+    protected async persistToken(tokenInfo: BattleAuthResponse) {
+        await fs.writeJSON(this.tokenFilename, tokenInfo, { encoding: 'utf8' });
     }
 }

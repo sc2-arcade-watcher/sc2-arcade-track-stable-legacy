@@ -1,0 +1,19 @@
+{
+    "typescript.tsdk": "node_modules/typescript/lib",
+    "files.watcherExclude": {
+        "**/data/**": true,
+    },
+    "search.exclude": {
+        "**/data/**": true,
+    },
+    "json.schemas": [
+        {
+            "fileMatch": ["api-access.json"],
+            "url": "./schema/api-access.schema.json",
+        },
+        {
+            "fileMatch": ["battle-webapi.json"],
+            "url": "./schema/battle-webapi.schema.json",
+        },
+    ],
+}

@@ -1,7 +1,7 @@
 import * as orm from 'typeorm';
 import PQueue from 'p-queue';
 import { logger } from '../logger';
-import { retry, sleep, isAxiosError } from '../helpers';
+import { sleep, isAxiosError, isOrmError } from '../helpers';
 import { S2MapHeader } from '../entity/S2MapHeader';
 import { MapResolver, reprocessMapHeader, MapHeaderDataRaw, AttributeValue, MapHeader } from './mapResolver';
 import { MessageKind, MessageMapRevisionResult, MessageMapDiscoverResult, MapVersionInfo } from '../server/executiveServer';
@@ -18,6 +18,7 @@ import { S2MapLocale } from '../entity/S2MapLocale';
 import { S2MapDependency } from '../entity/S2MapDependency';
 import { S2ProfileRepository } from '../repository/S2ProfileRepository';
 import { ProfileManager } from '../manager/profileManager';
+import { retry } from '@app/core/decorator';
 
 export class MapIndexer {
     public readonly resolver = new MapResolver(this.conn);
@@ -380,16 +381,13 @@ export class MapIndexer {
     }
 
     @retry({
-        onFailedAttempt: async (err) => {
-            if (!(err instanceof orm.QueryFailedError)) throw err;
-            if ((<any>err).code === 'ER_LOCK_DEADLOCK') {
-                logger.verbose(`saveMap: got ${(<any>err).code}, retrying..`);
-                await sleep(100);
-            }
-            else {
-                throw err;
-            }
+        shouldRetry(err) {
+            if (!isOrmError(err)) return false;
+            if (err.code !== 'ER_LOCK_DEADLOCK') return false;
+            return true;
         },
+        retries: 2,
+        minTimeout: 1600,
     })
     async saveMap(map: S2Map, dateQuery?: Date) {
         if (map.author && (!map.author.lastOnlineAt || map.updatedAt > map.author.lastOnlineAt)) {
