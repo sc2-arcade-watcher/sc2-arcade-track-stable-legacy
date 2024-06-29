@@ -3,7 +3,7 @@ import * as fs from 'fs-extra';
 import * as http from 'http';
 import * as https from 'https';
 import * as pThrottle from 'p-throttle';
-import Axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, AxiosTransformer } from 'axios';
+import Axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, type Cancel } from 'axios';
 import { SocksProxyAgent, SocksProxyAgentOptions } from 'socks-proxy-agent';
 import * as baseAget from 'agent-base';
 import applyCaseMiddleware from 'axios-case-converter';
@@ -12,6 +12,9 @@ import { GameRegionSite, regionSiteCode } from '../common';
 import { isAxiosError, sleep, TypedEvent } from '../helpers';
 import { logger } from '../logger';
 import { version as axiosVersion } from 'axios/package.json'
+import { AbortError as RetryAbortError } from '@fullstax/p-retry';
+import { AbortSignalError } from '@app/core/decorator';
+import { setMaxListeners } from 'events';
 
 export type BattleAPIGateway = '{region}.battle.net'
     | 'us.battle.net'
@@ -39,7 +42,7 @@ export interface BattleAPIClientConfig {
     clientSecret: string;
 }
 
-export type BattleAPINetworkConfigBase = Pick<AxiosRequestConfig, 'headers' | 'timeout' | 'maxRedirects' | 'cancelToken'>;
+export type BattleAPINetworkConfigBase = Pick<AxiosRequestConfig, 'headers' | 'timeout' | 'maxRedirects' | 'signal'>;
 
 export type BattleAPINetworkConfig = BattleAPINetworkConfigBase & {
     httpAgent?: http.AgentOptions;
@@ -108,7 +111,11 @@ abstract class BattleAPIBase {
             baseURL: gatewayURL(this.mConfig.client.gateway.general, this.mConfig.client.region),
             httpAgent: netAgent,
             httpsAgent: netAgent,
+            signal: this.mConfig.network.signal,
         };
+        if (opts.signal) {
+            setMaxListeners(50, opts.signal);
+        }
 
         opts.headers = Object.assign({}, this.mConfig.network.headers ?? {}, {
             'Accept-Encoding': 'gzip',
@@ -405,8 +412,27 @@ export class BattleAPI {
                 }
             }
 
-            return this.throttle((async (config: AxiosRequestConfig) => config).bind(this, config))();
-        });
+            // rate limiting & aborting
+            const thProxy = this.throttle((async (config: AxiosRequestConfig) => config).bind(this, config));
+            function thAbort(ev: Event) { thProxy.abort(); }
+            try {
+                // if (config.signal) config.signal.addEventListener('abort', thAbort, { once: true })
+                return await thProxy();
+            }
+            catch (err) {
+                if (typeof err === 'object' && err instanceof RetryAbortError) {
+                    throw new AbortSignalError(err.message);
+                }
+            }
+            finally {
+                // if (config.signal) config.signal.removeEventListener('abort', thAbort);
+            }
+        }, (error => {
+            if (isAxiosError(error)) {
+                logger.warn('signal req[err]', error.config.signal);
+            }
+            throw error;
+        }));
 
         this.sc2.axios.interceptors.response.use((response) => {
             this._stats.requestsSentSucceed += 1;
@@ -476,6 +502,10 @@ export class BattleAPI {
 
                 return this.sc2.axios.request(error.config);
             }
+            else if (typeof error === 'object' && (error as Cancel)?.message === 'canceled') {
+                throw new AbortSignalError((error as Cancel)?.message);
+            }
+
             throw error;
         });
     }

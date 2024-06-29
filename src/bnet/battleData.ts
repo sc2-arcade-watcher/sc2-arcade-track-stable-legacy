@@ -2,7 +2,7 @@ import * as orm from 'typeorm';
 import * as assert from 'node:assert';
 import type lruFactory from 'tiny-lru';
 const lru: typeof lruFactory = require('tiny-lru');
-import { BattleAPI, BattleUserInfo, BattleSC2ProfileBase, BattleSC2MatchEntry } from './battleAPI';
+import { BattleAPI, BattleUserInfo, BattleSC2ProfileBase, BattleSC2MatchEntry, type BattleAPINetworkConfig } from './battleAPI';
 import { BnAccount } from '../entity/BnAccount';
 import { profileHandle } from './common';
 import { S2Profile } from '../entity/S2Profile';
@@ -20,6 +20,7 @@ import { AxiosError } from 'axios';
 import { subDays } from 'date-fns';
 import { ProfileManager } from '../manager/profileManager';
 import { registeredConfigSchemas } from '../config';
+import { Abortable, type IAbortHandler } from '@app/core/decorator';
 
 const reSpecialChars = /[^a-z0-9]+/g;
 
@@ -471,26 +472,44 @@ export interface BattleUpdatedProfileCommon {
     mapNames: S2ProfileMatchMapName[];
 }
 
-export class BattleDataUpdater {
+@Abortable()
+export class BattleDataUpdater implements IAbortHandler {
     protected readonly cfgDef = registeredConfigSchemas['battle-webapi'];
     protected readonly config = this.readConfig();
 
     protected readonly bAPIEntry: ReadonlyMap<string, BattleAPI>;
-    protected readonly bAPIPub: BattleAPI = new BattleAPI({
-        clientName: 'default_pub',
-        clientId: '',
-        clientSecret: '',
-        gateway: { sc2: 'starcraft2.blizzard.com/en-us/api' },
-    });
+    protected readonly bAPIPub: BattleAPI;
     protected readonly bAPIBest: BattleAPI[] = [];
 
     protected bMapper = new BattleMatchEntryMapper(this.conn);
 
-    constructor (protected conn: orm.Connection) {
+    readonly abortSignal: AbortSignal;
+
+    constructor (
+        protected conn: orm.Connection,
+        // protected opts: {
+        //     abortSignal?: AbortSignal,
+        // } = {}
+    ) {
+        assert.ok(this.abortSignal);
+
+        this.abortSignal.addEventListener('abort', () => {
+            logger.verbose(`BattleData aborted ..`);
+        });
+
+        this.bAPIPub = new BattleAPI({
+            clientName: 'default_pub',
+            clientId: '',
+            clientSecret: '',
+            gateway: { sc2: 'starcraft2.blizzard.com/en-us/api' },
+        }, {
+            signal: this.abortSignal
+        });
+
         this.bAPIEntry = this.prepareBattleAPIWorkers();
         this.bAPIBest = Array.from(this.bAPIEntry.values())
             .filter(x => x.sc2.mConfig.client.region === this.config.preferredGameRegionSite)
-            .filter(x => typeof x.sc2.axios.defaults.proxy === 'undefined' && x != this.bAPIPub)
+            .filter(x => typeof x.sc2.axios.defaults.proxy === 'undefined' && x !== this.bAPIPub)
         ;
         assert.ok(this.bAPIBest.length > 0, `couldn't determine best BattleAPI client to use`);
     }
@@ -514,7 +533,9 @@ export class BattleDataUpdater {
                     clientId: item.client.id,
                     clientSecret: item.client.secret,
                     region: region,
-                }, item.network ?? {});
+                }, Object.assign(item.network ?? {}, {
+                    signal: this.abortSignal
+                } as BattleAPINetworkConfig));
                 clientMap.set(itemClient.sc2.clientName, itemClient);
             }
         }
@@ -528,7 +549,7 @@ export class BattleDataUpdater {
 
     public getClientForRegion(region: GameRegion) {
         const matchedClients = Array.from(this.bAPIEntry.values())
-            .filter(x => x.sc2.mConfig.client.region === regionSiteCode(region) && x != this.bAPIPub)
+            .filter(x => x.sc2.mConfig.client.region === regionSiteCode(region) && x !== this.bAPIPub)
             .sort((a, b) => a.stats.requestsSentSucceed - b.stats.requestsSentSucceed)
         ;
         assert.ok(matchedClients.length > 0, `couldn't find matching Battle.net client for region=${regionSiteCode(region)}`);
@@ -715,7 +736,7 @@ export class BattleDataUpdater {
         return bnAccount;
     }
 
-    async updateProfileMetaData(profile: S2Profile) {
+    protected async updateProfileMetaData(profile: S2Profile) {
         const result: BattleUpdatedProfileMeta = {
             profile: profile,
             updatedBattleTracking: {},
@@ -758,7 +779,7 @@ export class BattleDataUpdater {
         return (await bAPI.sc2.getProfileMatchHistory({ ...profile, locale: bLocale })).data.matches;
     }
 
-    async updateProfileMatchHistory(profile: S2Profile, reason: string = 'def') {
+    protected async updateProfileMatchHistory(profile: S2Profile, reason: string = 'def') {
         const result: BattleUpdatedMatchHistory = {
             profile: profile,
             updatedBattleTracking: {},

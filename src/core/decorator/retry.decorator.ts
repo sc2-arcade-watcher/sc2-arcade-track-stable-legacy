@@ -1,7 +1,6 @@
 import pRetry from '@fullstax/p-retry';
 import type { Options as RetryOptions } from '@fullstax/p-retry';
-
-const globalAbortController = new AbortController();
+import { globalAbortController } from '@app/core/appContext';
 
 export function retry(options?: RetryOptions) {
     return function (target: any, propertyKey: string, descriptor: PropertyDescriptor) {
@@ -14,7 +13,3 @@ export function retry(options?: RetryOptions) {
         };
     };
 }
-
-process.once('SIGINT', (signal) => {
-    globalAbortController.abort(new Error(`received SIGINT`));
-});

@@ -37,7 +37,7 @@ process.on('unhandledRejection', e => {
     const bProfUpdater = new BattleProfileUpdater(conn);
     const bmTracker = new BattleMatchTracker(conn, {
         regions: activeRegions,
-        concurrency: 30,
+        concurrency: process.argv.length > 4 ? Number(process.argv[4]) : 30,
     });
     const bmProvider = new BattleLobbyProvider(conn, bmTracker);
     const bWorkers: BattleWorker[] = [];

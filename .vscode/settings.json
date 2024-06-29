@@ -1,10 +1,25 @@
 {
     "typescript.tsdk": "node_modules/typescript/lib",
+    "files.exclude": {
+        "**/out/**/*.map": true,
+    },
     "files.watcherExclude": {
-        "**/data/**": true,
+        // data/config present
+        "**/data/lbstream/**": true,
+        "**/data/logs/**": true,
+        "**/data/mysql/**": true,
+        "**/data/redis/**": true,
+        "**/data/public/**": true,
+        "**/data/tmp/**": true,
     },
     "search.exclude": {
-        "**/data/**": true,
+        // data/config present
+        "**/data/lbstream/**": true,
+        "**/data/logs/**": true,
+        "**/data/mysql/**": true,
+        "**/data/redis/**": true,
+        "**/data/public/**": true,
+        "**/data/tmp/**": true,
     },
     "json.schemas": [
         {

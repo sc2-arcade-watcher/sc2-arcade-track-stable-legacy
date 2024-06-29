@@ -15,6 +15,7 @@ import { oneLine, stripIndents } from 'common-tags';
 import { subMinutes, differenceInHours } from 'date-fns';
 import { ServiceProcess } from '../proc/process';
 import PQueue from 'p-queue';
+import { AbortSignalError } from '@app/core/decorator';
 
 interface BattleTrackedProfile {
     profile: S2Profile | null;
@@ -129,6 +130,9 @@ export class BattleProfileUpdater {
                 catch (err) {
                     if (isAxiosError(err)) {
                         logger.warn(`request failed. skipping.. ${tProfile.profile.nameAndIdPad} errCode=${err?.code} status=${err.response?.status}`);
+                    }
+                    else if (err instanceof AbortSignalError) {
+                        logger.warn(`request aborted, skipping.. ${tProfile.profile.nameAndIdPad} reason=${err.message}`);
                     }
                     else {
                         throw err;

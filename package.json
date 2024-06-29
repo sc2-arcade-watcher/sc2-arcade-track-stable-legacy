@@ -18,8 +18,8 @@
     },
     "dependencies": {
         "@fullstax/p-retry": "^6.2.0-patch.4",
-        "axios": "^0.19.2",
-        "axios-case-converter": "^0.6.0",
+        "axios": "~0.24.0",
+        "axios-case-converter": "^0.11.0",
         "bullmq": "^1.15.1",
         "commander": "^6.0.0",
         "common-tags": "^1.8.0",
