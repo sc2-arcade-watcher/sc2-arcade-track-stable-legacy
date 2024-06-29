@@ -350,7 +350,7 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
             },
             {
                 name: 'recent16h',
-                qb: this.createQueryRecent(1, 14, 6, true),
+                qb: this.createQueryRecent(1, 14, 6, false),
                 cycleInterval: 60 * 60 * 3,
                 priority: 6,
             },
