@@ -33,7 +33,7 @@ function getDepotURL(region: string, filename?: string) {
         return `http://${region.toLowerCase()}-sc2.depot.battlenet.com.cn:1119/${filename ?? ''}`;
     }
     else {
-        return `http://${region.toLowerCase()}-s2-depot.classic.blizzard.com/${filename ?? ''}`;
+        return `https://${region.toLowerCase()}-s2-depot.classic.blizzard.com/${filename ?? ''}`;
     }
 }
 
@@ -101,18 +101,45 @@ export class BattleDepot {
 export interface ImagickConvertOptions {
 }
 
+const mimeToExt = {
+    'image/x-tga': 'tga',
+};
+
 export async function convertImage(src: string, dst: string, options: string[] = []) {
-    let srcFormat = 'tga';
+    let srcFormat = '';
+
     const identifyProc = spawn('identify', [
         '-format', '%m',
         src,
     ]);
     const identifyResult = await spawnWaitExit(identifyProc, { captureStdout: true });
-    if (identifyResult.rcode !== 0) {
-        logger.warn(`Failed to identify image "${src}" rcode=${identifyResult.rcode}`);
+
+    let fileProc: typeof identifyProc;
+    let fileProcResult: typeof identifyResult;
+
+    if (identifyResult.rcode === 0) {
+        srcFormat = identifyResult.stdout!.toLowerCase();
     }
     else {
-        srcFormat = identifyResult.stdout!.toLowerCase();
+        fileProc = spawn('file', [
+            '-b',
+            '--mime-type',
+            src,
+        ]);
+        fileProcResult = await spawnWaitExit(fileProc, { captureStdout: true, captureStderr: true, });
+
+        if (fileProcResult.rcode === 0) {
+            const srcMime = fileProcResult.stdout!.toLowerCase().trim();
+            srcFormat = mimeToExt[srcMime]
+            if (!srcFormat) {
+                logger.warn(`Unknown mime-type "${srcMime}" of "${src}"`);
+            }
+        }
+    }
+
+    if (!srcFormat) {
+        logger.warn(`Failed to identify image "${src}"`);
+        srcFormat = 'tga';
     }
 
     await fs.ensureDir(path.dirname(dst));
@@ -124,6 +151,6 @@ export async function convertImage(src: string, dst: string, options: string[] =
 
     const convertResult = await spawnWaitExit(convertProc);
     if (convertResult.rcode !== 0) {
-        throw new Error(`Failed to convert image "${src}" rcode=${convertResult.rcode}`);
+        throw new Error(`Failed to convert image "${src}" srcFormat=${srcFormat} rcode=${convertResult.rcode}`);
     }
 }

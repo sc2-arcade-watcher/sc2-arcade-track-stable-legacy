@@ -13,6 +13,25 @@ services:
       dbproxy:
         priority: 5
 
+  imgproxy: {}
+
+  nginx:
+    networks:
+      default:
+        priority: 20
+      webproxy:
+        priority: 5
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.rule=Host(`static.sc2arcade.com`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.certresolver=cf-dns"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.domains[0].main=sc2arcade.com"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.domains[0].sans=*.sc2arcade.com"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.middlewares=real-ip-cf@file"
+
   prepare: {}
 
   datahost:
@@ -62,7 +81,7 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.domains[0].sans=*.sc2arcade.com"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.middlewares=real-ip-cf@file"
       # static standalone
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.rule=Host(`static.sc2arcade.com`) && (PathPrefix(`/`) || PathPrefix(`/dimg`))"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.rule=Host(`static.sc2arcade.com`) && PathPrefix(`/dimg/`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls=true"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.certresolver=cf-dns"

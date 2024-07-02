@@ -26,6 +26,26 @@ services:
       default: { priority: 20 }
       dbproxy: { priority: 5 }
 
+  imgproxy:
+    environment:
+      IMGPROXY_ENABLE_DEBUG_HEADERS: true
+      IMGPROXY_DEVELOPMENT_ERRORS_MODE: true
+
+  nginx:
+    environment:
+      NGINX_ERROR_LOG_LEVEL: debug
+      VHOST_DEBUG_HEADERS: on
+    networks:
+      default: { priority: 20 }
+      webproxy: { priority: 5 }
+    labels:
+      - "traefik.enable=true"
+      # - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.rule=Host(`static-sc2arcade.dev.talv.space`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.certresolver=cf-dns"
+
   prepare:
     <<: [ *service_volumes, *service_node_expose ]
     build:

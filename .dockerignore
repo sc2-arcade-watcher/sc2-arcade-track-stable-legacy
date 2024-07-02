@@ -6,7 +6,8 @@
 /out
 /tests
 /tmp
-/.env*
+/.env.*
+/.envrc
 /docker-compose*.yml
 /Dockerfile
 /docker

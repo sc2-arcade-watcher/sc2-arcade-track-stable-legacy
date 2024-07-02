@@ -23,6 +23,7 @@ RUN --mount=type=cache,target=/var/cache/apk,sharing=locked  \
         wget \
         curl \
         imagemagick \
+        file \
         inotify-tools \
         coreutils \
         patch \

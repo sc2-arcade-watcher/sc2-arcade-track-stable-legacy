@@ -5,12 +5,13 @@ import { BattleDepot, NestedHashDir, convertImage } from '../../depot';
 import { logger } from '../../logger';
 import { GameRegion } from '../../common';
 import { isAxiosError } from '../../helpers';
+import { appDataMap } from '@app/shared';
 
-const bnDepot = new BattleDepot('data/public/depot');
-const pubBnetDir = new NestedHashDir('data/public/bnet');
+const bnDepot = new BattleDepot(appDataMap.get('public/depot'));
+const pubBnetDir = new NestedHashDir(appDataMap.get('public/bnet'));
 
 export default fp(async (server, opts) => {
-    async function getDepotImage(hash: string, region?: GameRegion) {
+    async function getDepotImage(hash: string, region?: GameRegion, removeOrg: boolean = false) {
         const jpgPath = pubBnetDir.pathTo(`${hash}.jpg`);
 
         if (!(await fs.pathExists(jpgPath))) {
@@ -39,8 +40,10 @@ export default fp(async (server, opts) => {
                 throw err;
             }
 
-            await convertImage(s2mvPath, jpgPath, ['-format', 'jpg', '-quality', '80', '-strip']);
-            await fs.unlink(s2mvPath);
+            await convertImage(s2mvPath, jpgPath, ['-format', 'jpg', '-resize', '2560>x', '-quality', '80', '-strip']);
+            if (removeOrg) {
+                await fs.unlink(s2mvPath);
+            }
         }
         return jpgPath;
     }

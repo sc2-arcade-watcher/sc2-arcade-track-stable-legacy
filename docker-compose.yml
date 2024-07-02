@@ -94,6 +94,60 @@ services:
         source: ${APP_DATA_DIR:?}/data/mysql
         target: /var/lib/mysql
 
+  imgproxy:
+    <<: [ *restart_policy ]
+    build:
+      context: ./docker/imgproxy
+    container_name: ${COMPOSE_PROJECT_NAME:??}-imgproxy
+    # https://github.com/imgproxy/imgproxy/blob/v3.20.0/config/config.go#L391
+    # https://docs.imgproxy.net/configuration
+    environment:
+      IMGPROXY_BIND: ':8081'
+      # IMGPROXY_USE_ETAG: 'true'
+      # IMGPROXY_LOG_LEVEL: 'warn'
+      IMGPROXY_REPORT_DOWNLOADING_ERRORS: 'true'
+
+      IMGPROXY_READ_TIMEOUT: 10
+      IMGPROXY_WRITE_TIMEOUT: 30
+      IMGPROXY_DOWNLOAD_TIMEOUT: 10
+      IMGPROXY_KEEP_ALIVE_TIMEOUT: 60
+      IMGPROXY_MAX_SRC_FILE_SIZE: 20971520 # 20MB
+
+      IMGPROXY_STRIP_METADATA: true
+      IMGPROXY_STRIP_COLOR_PROFILE: false
+      IMGPROXY_KEEP_COPYRIGHT: false
+      IMGPROXY_FORMAT_QUALITY: 'jpeg=75,webp=75,avif=60'
+      IMGPROXY_AVIF_SPEED: 6
+      IMGPROXY_JPEG_PROGRESSIVE: true
+
+      IMGPROXY_TTL: 2628000 # 1 month
+      IMGPROXY_ONLY_PRESETS: '1'
+      IMGPROXY_LOCAL_FILESYSTEM_ROOT: '/data/public'
+    expose:
+      - 8081
+    volumes:
+      - type: bind
+        source: ${APP_DATA_DIR:?}/data/public
+        target: /data/public
+        read_only: true
+
+  nginx:
+    <<: [ *restart_policy ]
+    build:
+      context: ./docker/nginx
+    container_name: ${COMPOSE_PROJECT_NAME:??}-nginx
+    environment:
+      # BACKEND_ADDR: ${COMPOSE_PROJECT_NAME:??}-webapi:8090
+      IMGPROXY_ADDR: ${COMPOSE_PROJECT_NAME:??}-imgproxy:8081
+    depends_on:
+      imgproxy: { condition: service_started }
+    expose:
+      - 80
+    volumes:
+      - type: bind
+        source: ${APP_DATA_DIR:?}/data/public
+        target: /data/public
+
   prepare:
     <<: [ *service_build, *restart_policy_no, *service_volumes, *service_depends_on_db ]
     command: 'node out/src/bin/prepare.js'

@@ -1,0 +1,202 @@
+# acceptable results from imgproxy
+map $http_accept $imgproxy_desired_extension
+{
+    default '';
+    ~*avif  '@avif';
+    ~*webp  '@webp';
+    # ~*jpeg  '@jpeg';
+}
+
+# map uri of an asset that we wanna process through imgproxy of a source file extension format to its desired/consistent file extension used on our storage
+map $uri $imgproxy_requested_extension
+{
+    default     '';
+    ~*\.png$    '.png';
+    ~*\.jpe?g$  '.jpg';
+    ~*\.webp$  '.webp';
+    ~*\.avif$  '.avif';
+    ~*\.gif$  '.gif';
+    ~*\.ico$  '.ico';
+    ~*\.svg$  '.svg';
+    ~*\.bmp$  '.bmp';
+    ~*\.tiff?$  '.tiff';
+}
+
+# mimetype of a source to its desired/consistent file extension used on our storage after transcoding
+map $http_accept $imgproxy_dot_extension
+{
+    default '${imgproxy_requested_extension}';
+    ~*avif  '.avif';
+    ~*webp  '.webp';
+    # ~*jpeg  '.jpeg';
+}
+
+# # Gets the basename of the original request
+# map $request_uri $request_basename
+# {
+#     ~/(?<captured_request_basename>[^/?]*)(?:\?|$) $captured_request_basename;
+# }
+
+# # Gets the basename of the current uri
+# map $uri $basename
+# {
+#     ~/(?<captured_basename>[^/]*)$ $captured_basename;
+# }
+
+# map $uri $basename_noext
+# {
+#     ~/(?<captured_basename>[^/.]+)(?:\.\w+)?$ $captured_basename;
+# }
+
+map $arg_size $imgproxy_preset
+{
+    default 'maxw-2560';
+    ~^(?<preset>[\w\-]+)$ '${preset}';
+}
+
+map $uri $imgproxy_media_filename
+{
+    ~^/media/(?<fpath>.+)$ /media/imgproxy/${fpath}/${imgproxy_preset}${imgproxy_dot_extension};
+}
+
+
+# resolver 127.0.0.11 valid=10s;
+# resolver_timeout 5s;
+
+upstream server_imgproxy {
+    server    ${IMGPROXY_ADDR} max_fails=0;
+    # keepalive 8;
+}
+
+# upstream server_backend {
+#     # resolver 127.0.0.11 valid=10s;
+#     # resolver_timeout 5s;
+    
+#     server    ${BACKEND_ADDR} fail_timeout=999s max_fails=999999;
+#     # keepalive 8;
+# }
+
+# server {
+#     listen 80;
+
+#     server_name _;
+
+#     location / {
+#         proxy_pass http://${NGINX_UPSTREAM_HOST}:${NGINX_UPSTREAM_PORT};
+
+#         proxy_set_header Host $host;
+#         proxy_set_header X-Real-IP $remote_addr;
+#         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+#         proxy_set_header X-Forwarded-Proto $scheme;
+
+#         proxy_buffer_size           128k;
+#         proxy_buffers             4 256k;
+#         proxy_busy_buffers_size     256k;
+#     }
+# }
+
+server {
+    listen *:80;
+    server_name _;
+
+    client_max_body_size ${NGINX_UPLOAD_MAX_FILESIZE};
+
+    # proxy_http_version 1.1;
+    # proxy_set_header Connection "";
+    proxy_connect_timeout ${NGINX_PROXY_CONNECT_TIMEOUT};
+    proxy_send_timeout ${NGINX_PROXY_SEND_TIMEOUT};
+    proxy_read_timeout ${NGINX_PROXY_READ_TIMEOUT};
+
+    set $vhost_data_root /data/public;
+    set $vhost_debug_headers "${VHOST_DEBUG_HEADERS}";
+
+    root /data/public;
+
+    charset UTF-8;
+
+    # location / {
+    #     try_files $uri $uri/ /index.php$is_args$args;
+    # }
+
+    # location = / {
+    #     deny all;
+    # }
+
+    # location /dimg/ {
+    #     # rewrite ^/dimg/(?<hash>[^/]+) /users?name=$1 break;
+    #     # try_files $uri =404;
+    #     # ^/dimg/([0-9a-f]{2})/([0-9a-f]{2})/(?<hash>[^/]+)\.(jpg)$
+    #     # location ~ ^/dimg/(?<hash>[^/]+)\.jpg.* {
+    #     #     return 404 "nope"
+    #     # }
+     
+    #     proxy_pass http://server_backend;
+    # }
+
+    # location @dimg {
+    #     proxy_set_header Host $host;
+    #     proxy_set_header X-Real-IP $remote_addr;
+    #     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    #     proxy_set_header X-Forwarded-Proto $scheme;
+    #     proxy_buffer_size           128k;
+    #     proxy_buffers             4 256k;
+    #     proxy_busy_buffers_size     256k;
+    #     internal
+    # }
+
+    # location /media/ {
+    #     # location ~ ^/dimg/(?<hash>[^/]+)\.(jpg|jpeg|png|webp|avif|bmp|tiff)$ {
+    #     # }
+    # }
+
+    location /dimg {
+        return 503;
+    }
+
+    # serve nextgen images through imgproxy
+    location /media/ {
+        location ~ ^/media/(?<subfoder>[^/]+)/(.+)\.(jpg|jpeg|png|webp|avif|bmp|tiff)$ {
+            add_header Cache-Control "public";
+            expires +180d;
+            add_header Vary Accept always;
+
+            try_files $imgproxy_media_filename @mediaproxy;
+        }
+    }
+
+    location /media/imgproxy/ {
+        internal;
+    }
+
+    location @mediaproxy {
+        internal;
+
+        add_header Vary Accept always;
+        if ($vhost_debug_headers != '') {
+            add_header 'X-Uri' $uri always;
+            add_header 'X-Imgproxy-Extension' $imgproxy_desired_extension always;
+            add_header 'X-Imgproxy-Filename' $imgproxy_media_filename always;
+        }
+
+        # restrict methods
+        if ($request_method !~ ^(GET|HEAD)$) {
+            return 405;
+        }
+
+        # if original file doesn't exist
+        if (!-f ${vhost_data_root}${uri}) {
+            return 404;
+        }
+
+        # error_page 401 403 404 405 422 429  =404 @fallback;
+        # error_page 500 501 502 503 504      =503 @fallback;
+        proxy_intercept_errors                  off;
+
+        proxy_http_version                      1.1;
+        proxy_store                             '${vhost_data_root}${imgproxy_media_filename}';
+        proxy_store_access                      user:rw group:rw all:r;
+        proxy_temp_path                         /tmp/imgproxy;
+
+        proxy_pass http://server_imgproxy/unsafe/${imgproxy_preset}/plain/local://${uri}${imgproxy_desired_extension};
+    }
+}
