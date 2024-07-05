@@ -12,7 +12,7 @@
             "es2019",
             "es2020",
             "esnext.asynciterable",
-            "DOM", // due to axios-case-converter
+            // "DOM", // due to axios-case-converter
         ],
         "preserveConstEnums": true,
         "allowUnreachableCode": true,
@@ -47,4 +47,14 @@
     "exclude": [
         "node_modules",
     ],
+    "files": [
+        "./src/api/plugins/authManager.d.ts",
+        "./src/api/oas.d.ts"
+    ],
+    "ts-node": {
+        "require": ["tsconfig-paths/register"],
+        "transpileOnly": true,
+        "files": true,
+        // "swc": true
+    }
 }

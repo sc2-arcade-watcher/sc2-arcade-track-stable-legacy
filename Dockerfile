@@ -14,7 +14,7 @@ RUN <<EOF
 EOF
 
 
-FROM node:18-alpine as app-base
+FROM node:18-alpine3.18 as app-base
 
 RUN --mount=type=cache,target=/var/cache/apk,sharing=locked  \
     apk add --update \

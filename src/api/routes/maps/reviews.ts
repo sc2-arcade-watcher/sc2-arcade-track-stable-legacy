@@ -1,6 +1,7 @@
 import fp from 'fastify-plugin';
 import { S2MapReview } from '../../../entity/S2MapReview';
 import { S2Profile } from '../../../entity/S2Profile';
+import { S2MapReviewRepository } from '@app/repository/S2MapReviewRepository';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -34,6 +35,7 @@ export default fp(async (server, opts) => {
                 orderBy: {
                     type: 'string',
                     enum: [
+                        'created',
                         'updated',
                         'rating',
                         'helpful',
@@ -45,6 +47,10 @@ export default fp(async (server, opts) => {
     }, async (request, reply) => {
         let orderByKey: string;
         switch (request.query.orderBy) {
+            case 'created': {
+                orderByKey = 'review.createdAt';
+                break;
+            }
             case 'updated': {
                 orderByKey = 'review.updatedAt';
                 break;
@@ -66,28 +72,11 @@ export default fp(async (server, opts) => {
             paginationKeys: orderByKey,
         });
 
-        const qb = server.conn.getRepository(S2MapReview)
-            .createQueryBuilder('review')
-            .leftJoinAndMapOne('review.author', S2Profile, 'author', 'review.regionId = author.regionId AND review.authorLocalProfileId = author.localProfileId')
-            .select([
-                'review.createdAt',
-                'review.updatedAt',
-                'review.rating',
-                'review.helpfulCount',
-                'review.body',
-                'author.regionId',
-                'author.realmId',
-                'author.profileId',
-                'author.name',
-                'author.discriminator',
-                'author.avatar',
-            ])
-            .andWhere('review.regionId = :regionId AND review.mapId = :mapId', {
-                regionId: request.params.regionId,
-                mapId: request.params.mapId,
-            })
-            .limit(pQuery.fetchLimit)
-        ;
+        const qb = server.conn.getCustomRepository(S2MapReviewRepository).prepareListByMap({
+            regionId: request.params.regionId,
+            mapId: request.params.mapId,
+        });
+        qb.limit(pQuery.fetchLimit)
 
         pQuery.applyQuery(qb, request.query.orderDirection?.toUpperCase());
 

@@ -53,8 +53,8 @@ declare module 'fastify' {
     }
 }
 
-const defaultLimit = 50;
-const maximumLimit = 500;
+const defaultLimit = 20;
+const maximumLimit = 200;
 
 export default fp(async (server, opts) => {
     server.decorateRequest('parseCursorPagination', function (this: FastifyRequest<{ Querystring: any }>, opts: CursorPaginationParams = {}) {

@@ -1,11 +1,13 @@
 import { Entity, Column, Index, PrimaryGeneratedColumn, OneToMany } from 'typeorm';
 import { S2MapReviewRevision } from './S2MapReviewRevision';
 import { S2Profile } from './S2Profile';
+import type { S2Map } from '@app/entity/S2Map';
 
 @Entity({
     engine: 'ROCKSDB',
 })
 @Index('author_region_map_idx', ['authorLocalProfileId', 'regionId', 'mapId'], { unique: true })
+@Index('map_region_cdate_idx', ['mapId', 'regionId', 'createdAt'])
 @Index('map_region_date_idx', ['mapId', 'regionId', 'updatedAt'])
 @Index('map_region_rating_idx', ['mapId', 'regionId', 'rating'])
 @Index('map_region_helpful_idx', ['mapId', 'regionId', 'helpfulCount'])
@@ -67,5 +69,6 @@ export class S2MapReview {
     })
     revisions: S2MapReviewRevision[];
 
-    author?: S2Profile;
+    author?: S2Profile | null;
+    map?: S2Map | null;
 }

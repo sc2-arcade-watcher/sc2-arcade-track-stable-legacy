@@ -1,6 +1,4 @@
 import * as path from 'path';
-import * as dotenv from 'dotenv';
-import * as fs from 'fs-extra';
 import * as orm from 'typeorm';
 import { fastify, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
@@ -14,8 +12,6 @@ import { stripIndents } from 'common-tags';
 import { MapResolver } from '../map/mapResolver';
 import { AccountPrivileges } from '../entity/AppAccount';
 
-dotenv.config();
-
 const server = fastify({
     logger: false,
     trustProxy: typeof process.env.STARC_WEBAPI_TRUST_PROXY === 'string' && process.env.STARC_WEBAPI_TRUST_PROXY.length > 0 ? (
@@ -27,7 +23,6 @@ const server = fastify({
 const webapiPort = Number(process.env.STARC_WEBAPI_PORT ?? 8090);
 
 server.register(fp(async (server, opts) => {
-    process.env.STARC_SQL_CONNECTION_LIMIT = '25';
     const conn = await orm.createConnection();
     server.decorate('conn', conn);
     server.decorate('mapResolver', new MapResolver(conn));
@@ -152,6 +147,7 @@ server.register(require('../api/routes/profile/show').default);
 server.register(require('../api/routes/profile/summary').default);
 server.register(require('../api/routes/profile/matches').default);
 server.register(require('../api/routes/profile/mostPlayed').default);
+server.register(require('../api/routes/profile/mapReviews').default);
 
 server.register(require('../api/routes/lobby/active').default);
 server.register(require('../api/routes/lobby/details').default);

@@ -1,0 +1,9 @@
+--- node_modules/axios-case-converter/typings/types.d.ts
++++ node_modules/axios-case-converter/typings/types.d.ts
+@@ -20,5 +20,5 @@
+     [key: string]: unknown;
+ }
+-export declare type Transformable = (unknown[] | Record<string | number, unknown> | FormData | URLSearchParams) & TransformableObject;
++export declare type Transformable = (unknown[] | Record<string | number, unknown> | URLSearchParams) & TransformableObject;
+ /** object transformers and their factories */
+ export interface PreservedKeysCondition {

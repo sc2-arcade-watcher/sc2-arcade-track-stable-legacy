@@ -9,17 +9,19 @@ import { appDataMap } from '@app/shared';
 
 const bnDepot = new BattleDepot(appDataMap.get('public/depot'));
 const pubBnetDir = new NestedHashDir(appDataMap.get('public/bnet'));
+const pubMediaS2Dir = new NestedHashDir(path.join(appDataMap.get('public/media'), 's2'), 3);
 
 export default fp(async (server, opts) => {
     async function getDepotImage(hash: string, region?: GameRegion, removeOrg: boolean = false) {
+        const s2mvPath = bnDepot.ndir.pathTo(`${hash}.s2mv`);
+        const pngPath = pubMediaS2Dir.pathTo(`${hash}.png`);
         const jpgPath = pubBnetDir.pathTo(`${hash}.jpg`);
 
-        if (!(await fs.pathExists(jpgPath))) {
+        if (!(await fs.pathExists(s2mvPath))) {
             if (!region) return 400;
 
-            let s2mvPath: string;
             try {
-                s2mvPath = await bnDepot.getPathOrRetrieve(
+                await bnDepot.getPathOrRetrieve(
                     GameRegion[region].toLowerCase(),
                     `${hash}.s2mv`
                 );
@@ -33,18 +35,33 @@ export default fp(async (server, opts) => {
                 }
                 catch (secErr) {
                     if (isAxiosError(secErr)) {
+                        logger.warn(`bnDepot retrieve head`, secErr);
                         return secErr.response.status;
                     }
                 }
 
                 throw err;
             }
-
-            await convertImage(s2mvPath, jpgPath, ['-format', 'jpg', '-resize', '2560>x', '-quality', '80', '-strip']);
-            if (removeOrg) {
-                await fs.unlink(s2mvPath);
-            }
         }
+
+        // if (!(await fs.pathExists(pngPath))) {
+        //     await convertImage(s2mvPath, pngPath, {
+        //         identifySrc: true,
+        //         convertArgs: ['-format', 'png', '-resize', '2560>x', '-strip'],
+        //     });
+        // }
+
+        if (!(await fs.pathExists(jpgPath))) {
+            await convertImage(s2mvPath, jpgPath, {
+                identifySrc: true,
+                convertArgs: ['-format', 'jpg', '-resize', '2560>x', '-strip'],
+            });
+        }
+
+        if (removeOrg) {
+            await fs.unlink(s2mvPath);
+        }
+
         return jpgPath;
     }
 

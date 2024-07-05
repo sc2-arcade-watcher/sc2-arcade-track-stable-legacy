@@ -7,6 +7,7 @@ export enum AppDataKind {
     publicDepot = 'public/depot',
     publicContent = 'public/content',
     publicBnet = 'public/bnet',
+    publicMedia = 'public/media',
 }
 
 export type AppDataType = (
@@ -17,7 +18,8 @@ export type AppDataType = (
     'public' |
     'public/depot' |
     'public/content' |
-    'public/bnet'
+    'public/bnet' |
+    'public/media'
 );
 
 const appDataItems = Object.values(AppDataKind).filter((v) => isNaN(Number(v))).map(x => x as AppDataType);

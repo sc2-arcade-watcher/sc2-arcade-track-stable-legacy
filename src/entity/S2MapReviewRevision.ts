@@ -4,6 +4,7 @@ import { S2MapReview } from './S2MapReview';
 @Entity({
     engine: 'ROCKSDB',
 })
+@Index('review_date_idx', ['reviewId', 'date'])
 export class S2MapReviewRevision {
     @ManyToOne(type => S2MapReview, x => x.revisions, {
         primary: true,

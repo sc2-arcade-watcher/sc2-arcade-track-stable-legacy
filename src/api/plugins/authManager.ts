@@ -9,7 +9,7 @@ import { BattleOAuth, BattleAuthScope, BattleAuthResponse, BattleUserInfo, Battl
 import { isAxiosError } from '../../helpers';
 import { BattleDataUpdater } from '../../bnet/battleData';
 
-class AuthManager {
+export class AuthManager {
     protected tokenLengthInit = 14;
     protected tokenLengthExtension = 7;
     protected bData = new BattleDataUpdater(this.conn);
@@ -127,19 +127,6 @@ class AuthManager {
         await this.conn.getRepository(AppAccountToken).insert(appToken);
 
         return appToken;
-    }
-}
-
-declare module 'fastify' {
-    export interface FastifyInstance {
-        authManager: AuthManager;
-    }
-}
-
-declare module 'fastify' {
-    interface FastifyRequest {
-        userToken?: AppAccountToken | null;
-        userAccount?: AppAccount | null;
     }
 }
 

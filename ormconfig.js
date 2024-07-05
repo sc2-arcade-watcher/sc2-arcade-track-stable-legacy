@@ -1,5 +1,7 @@
 require('dotenv').config();
 
+const isTsNode = !!(process[Symbol.for("ts-node.register.instance")]);
+
 // /** @type {import('typeorm/connection/ConnectionOptions').ConnectionOptions} */
 /** @type {import('typeorm/driver/mysql/MysqlConnectionOptions').MysqlConnectionOptions} */
 module.exports = {
@@ -15,13 +17,13 @@ module.exports = {
     logging: process.env.STARC_SQL_LOGGING || 'error',
     namingStrategy: new (require('typeorm-naming-strategies').SnakeNamingStrategy)(),
     entities: [
-        'out/src/entity/**/*.js'
+        isTsNode ? 'src/entity/**/*.ts' : 'out/src/entity/**/*.js'
     ],
     migrations: [
-        'out/src/migration/**/*.js'
+        isTsNode ? 'src/migration/**/*.ts' : 'out/src/migration/**/*.js'
     ],
     subscribers: [
-        'out/src/subscriber/**/*.js'
+        isTsNode ? 'src/subscriber/**/*.ts' : 'out/src/subscriber/**/*.js'
     ],
     supportBigNumbers: true,
     bigNumberStrings: false,

@@ -9,16 +9,26 @@ import { logger } from './logger';
 import { retry } from '@app/core/decorator';
 
 export class NestedHashDir {
-    constructor (public readonly rootPath: string) {
+    constructor (
+        public readonly rootPath: string,
+        public readonly depthLevel: number = 2
+    ) {
     }
 
     pathTo(name: string) {
         const ext = path.extname(name);
         const base = path.basename(name, ext);
-        if (base.length < 4) {
+
+        if (base.length < 2 * this.depthLevel) {
             return path.join(this.rootPath, base + ext);
         }
-        return path.join(this.rootPath, base.substr(0, 2), base.substr(2, 2), base + ext);
+
+        const subdirs = [];
+        for (let i = 0; i < this.depthLevel; i++) {
+            subdirs.push(base.substring(i * this.depthLevel, (i + 1) * this.depthLevel));
+        }
+
+        return path.join(this.rootPath, ...subdirs, base + ext);
     }
 
     async ensurePathTo(name: string) {
@@ -40,8 +50,8 @@ function getDepotURL(region: string, filename?: string) {
 export class BattleDepot {
     readonly ndir: NestedHashDir;
 
-    constructor (rootPath: string) {
-        this.ndir = new NestedHashDir(rootPath);
+    constructor (rootPath: string, depthLevel: number = 2) {
+        this.ndir = new NestedHashDir(rootPath, depthLevel);
     }
 
     protected async download(region: string, filename: string, targetFilename: string) {
@@ -105,51 +115,63 @@ const mimeToExt = {
     'image/x-tga': 'tga',
 };
 
-export async function convertImage(src: string, dst: string, options: string[] = []) {
-    let srcFormat = '';
+export async function convertImage(src: string, dst: string, opts: {
+    identifySrc?: boolean,
+    convertArgs?: string[],
+} = {}) {
+    let srcFormat: string | undefined = void 0;
 
-    const identifyProc = spawn('identify', [
-        '-format', '%m',
-        src,
-    ]);
-    const identifyResult = await spawnWaitExit(identifyProc, { captureStdout: true });
-
-    let fileProc: typeof identifyProc;
-    let fileProcResult: typeof identifyResult;
-
-    if (identifyResult.rcode === 0) {
-        srcFormat = identifyResult.stdout!.toLowerCase();
-    }
-    else {
-        fileProc = spawn('file', [
-            '-b',
-            '--mime-type',
+    if (opts?.identifySrc) {
+        const identifyProc = spawn('identify', [
+            '-format', '%m',
             src,
         ]);
-        fileProcResult = await spawnWaitExit(fileProc, { captureStdout: true, captureStderr: true, });
+        const identifyResult = await spawnWaitExit(identifyProc, { captureStdout: true, captureStderr: true, });
 
-        if (fileProcResult.rcode === 0) {
-            const srcMime = fileProcResult.stdout!.toLowerCase().trim();
-            srcFormat = mimeToExt[srcMime]
-            if (!srcFormat) {
-                logger.warn(`Unknown mime-type "${srcMime}" of "${src}"`);
+        let fileProc: typeof identifyProc;
+        let fileProcResult: typeof identifyResult;
+
+        if (identifyResult.rcode === 0) {
+            srcFormat = identifyResult.stdout!.toLowerCase();
+            logger.debug(`identifyResult src=${src} format=${srcFormat}`);
+        }
+        else {
+            fileProc = spawn('file', [
+                '-b',
+                '--mime-type',
+                src,
+            ]);
+            fileProcResult = await spawnWaitExit(fileProc, { captureStdout: true, captureStderr: true, });
+
+            if (fileProcResult.rcode === 0) {
+                const srcMime = fileProcResult.stdout!.toLowerCase().trim();
+                srcFormat = mimeToExt[srcMime]
+                if (!srcFormat) {
+                    logger.warn(`Unknown mime-type "${srcMime}" of "${src}"`);
+                }
+                else {
+                    logger.debug(`fileProcResult src=${src} mime=${mimeToExt}`);
+                }
             }
+        }
+
+        if (!srcFormat) {
+            logger.warn(`Failed to identify image "${src}"`);
+            srcFormat = 'tga';
         }
     }
 
-    if (!srcFormat) {
-        logger.warn(`Failed to identify image "${src}"`);
-        srcFormat = 'tga';
-    }
-
     await fs.ensureDir(path.dirname(dst));
-    const convertProc = spawn('convert', [
-        `${srcFormat}:${src}`,
-        ...options,
-        dst,
-    ]);
 
-    const convertResult = await spawnWaitExit(convertProc);
+    let copts = [];
+    copts.push(srcFormat ? `${srcFormat}:${src}` : src);
+    copts.push(...(opts?.convertArgs ? [...opts.convertArgs] : [...'-strip']));
+    copts.push(dst);
+    logger.debug(`convert img`, copts)
+    const convertProc = spawn('convert', copts, {
+    });
+
+    const convertResult = await spawnWaitExit(convertProc, { });
     if (convertResult.rcode !== 0) {
         throw new Error(`Failed to convert image "${src}" srcFormat=${srcFormat} rcode=${convertResult.rcode}`);
     }

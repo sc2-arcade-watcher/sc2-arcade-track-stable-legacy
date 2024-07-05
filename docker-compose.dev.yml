@@ -75,6 +75,11 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls=true"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.certresolver=cf-dns"
+      # ---
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.rule=Host(`static-sc2arcade.dev.talv.space`) && PathPrefix(`/dimg/`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.certresolver=cf-dns"
 
   drec:
     <<: [ *service_volumes, *service_node_expose ]

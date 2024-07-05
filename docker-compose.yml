@@ -177,6 +177,7 @@ services:
     container_name: ${COMPOSE_PROJECT_NAME:??}-webapi
     environment:
       <<: *common_env
+      STARC_SQL_CONNECTION_LIMIT: 20
     expose:
       - 8090
 
