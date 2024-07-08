@@ -20,6 +20,8 @@ export interface CursorPaginationQuery {
 }
 
 export interface CursorPaginationParams {
+    itemsDefaultLimit?: number;
+    itemsMaxLimit?: number;
     paginationKeys?: string[] | string;
     toRawKey?: (s: string) => string;
     toFieldKey?: (s: string) => string;
@@ -53,11 +55,11 @@ declare module 'fastify' {
     }
 }
 
-const defaultLimit = 20;
-const maximumLimit = 200;
-
 export default fp(async (server, opts) => {
     server.decorateRequest('parseCursorPagination', function (this: FastifyRequest<{ Querystring: any }>, opts: CursorPaginationParams = {}) {
+        const defaultLimit = opts.itemsDefaultLimit ?? 20;
+        const maximumLimit = opts.itemsMaxLimit ?? 200;
+
         let limit = parseInt(this.query.limit);
         if (Number.isNaN(limit)) {
             limit = defaultLimit;

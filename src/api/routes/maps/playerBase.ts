@@ -112,6 +112,7 @@ export default fp(async (server, opts) => {
 
         const pQuery = request.parseCursorPagination({
             paginationKeys: orderByKey,
+            itemsMaxLimit: 500,
         });
 
         const qb = server.conn.getRepository(S2StatsPlayerMap).createQueryBuilder('statPlayer')
