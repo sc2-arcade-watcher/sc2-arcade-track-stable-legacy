@@ -1,6 +1,5 @@
-import * as dotenv from 'dotenv';
 import * as orm from 'typeorm';
-import { sleep, systemdNotify, setupProcessTerminator, systemdNotifyWatchdog } from '../helpers';
+import { sleep, setupProcessTerminator } from '../helpers';
 import { setupFileLogger, logger } from '../logger';
 import { CommandoClient, CommandoClientOptions, FriendlyError } from 'discord.js-commando';
 import { BotTask } from '../ds/dscommon';
@@ -76,7 +75,9 @@ export class DsBot extends CommandoClient {
         this.on('disconnect', () => logger.warn('Disconnected!'));
         this.on('shardReconnecting', (id) => logger.warn(`Shard reconnecting ${id} ..`));
         this.on('shardError', (err, id) => logger.warn(`Shard error ${id} ..`, err));
-        this.on('shardReady', (id: number, unavailableGuilds?: Set<string>) => logger.info(`Shard ready ${id} , unavailable guilds: ${unavailableGuilds.size ?? 0}`, unavailableGuilds));
+        this.on('shardReady', (id: number, unavailableGuilds?: Set<string>) => {
+            logger.info(`Shard ready ${id} , unavailable guilds: ${unavailableGuilds?.size ?? 0}`, unavailableGuilds);
+        });
         this.on('rateLimit', (d) => logger.warn('ratelimit', d));
 
         this.on('commandRun', (cmd, p, msg, args) => {
@@ -199,67 +200,17 @@ export class DsBot extends CommandoClient {
     }
 }
 
-interface IDiscordShitState {
-    errCounter: number;
-    firstErrorAt: number | null;
-    stateResetTimeout: NodeJS.Timer | null;
-}
-
 (async function() {
-    dotenv.config();
-    await systemdNotify('READY');
     setupFileLogger('dsbot');
 
     const bot = new DsBot();
-    const dsShittingState: IDiscordShitState = {
-        errCounter: 0,
-        firstErrorAt: null,
-        stateResetTimeout: null,
-    };
-    const dsShittingTimeLimit = 1000 * 60 * 10;
-    const dsShittingTimeReset = 1000 * 60 * 3;
 
     process.on('unhandledRejection', e => {
-        // TODO: perhaps should limit it to only 5xx responses?
-        if (e instanceof HTTPError) {
-            if (!dsShittingState.stateResetTimeout) {
-                logger.error(`Discord started shitting itself..`);
-                dsShittingState.firstErrorAt = Date.now();
-                dsShittingState.stateResetTimeout = setTimeout(() => {
-                    logger.info(oneLine`
-                        Discord appears to be stable again..
-                        shit counter stopped at ${dsShittingState.errCounter}
-                        after ${(Date.now() - dsShittingState.firstErrorAt) / 1000}s
-                    `);
-                    dsShittingState.errCounter = 0;
-                    dsShittingState.firstErrorAt = null;
-                    dsShittingState.stateResetTimeout = null;
-                }, dsShittingTimeReset).unref();
-                // TODO: should probably force restart
-            }
-            else {
-                dsShittingState.stateResetTimeout.refresh();
-            }
-
-            dsShittingState.errCounter++;
-            logger.warn(`Discord shit counter: ${dsShittingState.errCounter}`, e);
-
-            if (dsShittingState.firstErrorAt <= (Date.now() - dsShittingTimeLimit)) {
-                logger.error(`Discord continues to shit itself, giving up for this session..`);
-                // systemd will trigger full restart (if we haven't hit the limit for the day)
-                throw e;
-            }
-
-            return;
-        }
-
         logger.error('unhandledRejection', e);
         throw e;
     });
 
-    await systemdNotifyWatchdog(0);
     setupProcessTerminator(async () => {
-        await systemdNotify('STOPPING');
         await bot.close();
     });
 
