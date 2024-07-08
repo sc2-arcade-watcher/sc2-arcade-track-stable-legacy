@@ -87,7 +87,6 @@ export default fp(async (server, opts) => {
         pQuery.applyQuery(qb, request.query.orderDirection?.toUpperCase());
 
         const entries = await qb.getRawAndEntities();
-        console.log(entries.entities);
         for (const item of entries.entities) {
             if (item.mapId && !item?.map) {
                 item.map = null;
