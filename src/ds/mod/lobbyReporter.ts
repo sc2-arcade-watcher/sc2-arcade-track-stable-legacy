@@ -439,7 +439,7 @@ export class LobbyReporterTask extends BotTask {
     getPostingLimits(targetDesc: DsGameLobbySubscription | DsGameLobbyMessage | { guildId?: string, userId?: string, channelId?: string }) {
         let postLimit = 3;
         let actionLimit = 7;
-        let subLimit = 5;
+        let subLimit = 10;
         if (targetDesc.guildId) {
             const guild = this.client.guilds.cache.get(String(targetDesc.guildId));
 
@@ -451,7 +451,7 @@ export class LobbyReporterTask extends BotTask {
                 actionLimit = Math.min(15, actionLimit + credits);
                 subLimit = Math.max(
                     Math.min(credits, 60),
-                    subLimit
+                    Math.min(subLimit + credits, 15)
                 );
 
                 if (this.client.owners.find(x => x.id === guild.ownerID)) {
@@ -460,6 +460,9 @@ export class LobbyReporterTask extends BotTask {
                     subLimit = 20;
                 }
             }
+        }
+        else if (targetDesc.userId) {
+            subLimit = 5;
         }
         return {
             postLimit,
