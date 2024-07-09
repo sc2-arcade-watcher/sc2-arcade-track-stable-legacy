@@ -173,11 +173,11 @@ export class BattleMatchTracker {
             let updatedMHStatus: BattleTrackedPlayerMHStatus;
             if (
                 tPlayer.battleAPIErrorLast !== null &&
-                differenceInMinutes(new Date(), tPlayer.battleAPIErrorLast) < Math.min(120, 5 + Math.pow(tPlayer.battleAPIErrorCounter, 1.5))
+                differenceInMinutes(new Date(), tPlayer.battleAPIErrorLast) < Math.min(180, 5 + Math.pow(tPlayer.battleAPIErrorCounter, 1.5))
             ) {
                 // don't even try
                 const tphandle = profileHandle({ regionId: profParams.regionId, ...realmIdFromLocalProfileId(profParams.localProfileId) });
-                logger.verbose(`${tphandle} aborting getPlayerMatches due to error ratio errCounter=${tPlayer.battleAPIErrorCounter} errLast=${tPlayer.battleAPIErrorLast}`);
+                logger.debug(`${tphandle} aborting getPlayerMatches due to error ratio errCounter=${tPlayer.battleAPIErrorCounter} errLast=${tPlayer.battleAPIErrorLast}`);
             }
             else if (this.bProfileUpdater) {
                 let reason = [`mapId:${mapId}`];

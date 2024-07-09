@@ -8,8 +8,9 @@ x-service-build: &service_build
   context: .
   target: app-dev
 
-# x-service-node-env: &service_node_env
-#   NODE_OPTIONS: "--enable-source-maps --unhandled-rejections=throw --inspect-brk 0.0.0.0:9229"
+x-service-node-env: &service_node_env
+  # --inspect-brk 0.0.0.0:9229
+  NODE_OPTIONS: "--enable-source-maps --unhandled-rejections=throw"
 
 x-service-node-expose: &service_node_expose
   expose:
@@ -30,6 +31,10 @@ services:
     environment:
       IMGPROXY_ENABLE_DEBUG_HEADERS: true
       IMGPROXY_DEVELOPMENT_ERRORS_MODE: true
+    develop:
+      watch:
+        - path: ./docker/imgproxy
+          action: rebuild
 
   nginx:
     environment:
@@ -45,6 +50,10 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls=true"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.certresolver=cf-dns"
+    develop:
+      watch:
+        - path: ./docker/nginx
+          action: rebuild
 
   prepare:
     <<: [ *service_volumes, *service_node_expose ]
@@ -80,6 +89,10 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls=true"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.certresolver=cf-dns"
+    develop:
+      watch:
+        - path: ./src
+          action: rebuild
 
   drec:
     <<: [ *service_volumes, *service_node_expose ]

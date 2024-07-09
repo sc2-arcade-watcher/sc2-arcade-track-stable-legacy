@@ -950,16 +950,22 @@ export class BattleDataUpdater implements IAbortHandler {
         if (
             !profile.avatar ||
             !profile.battleTracking.profileInfoUpdatedAt ||
+            profile.battleTracking.profileInfoUpdatedAt < subDays(profile.lastOnlineAt ?? Date.now(), 365) ||
             (
                 matchResult.matches.length &&
-                profile.battleTracking.profileInfoUpdatedAt < subDays(profile.lastOnlineAt ?? Date.now(), 365)
+                profile.battleTracking.profileInfoUpdatedAt < subDays(profile.lastOnlineAt ?? Date.now(), 14)
             )
         ) {
-            metaResult = await this.updateProfileMetaData(profile);
-            if (metaResult.avatar) {
-                updatedProfileData.avatar = metaResult.avatar;
+            if (
+                profile.battleTracking?.battleAPIErrorCounter === 0 ||
+                profile.battleTracking?.battleAPIErrorLast < subDays(Date.now(), profile.battleTracking?.battleAPIErrorCounter * 2)
+            ) {
+                metaResult = await this.updateProfileMetaData(profile);
+                if (metaResult.avatar) {
+                    updatedProfileData.avatar = metaResult.avatar;
+                }
+                Object.assign(updatedBattleTracking, metaResult.updatedBattleTracking);
             }
-            Object.assign(updatedBattleTracking, metaResult.updatedBattleTracking);
         }
 
         return {

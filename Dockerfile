@@ -44,6 +44,8 @@ CMD ["node"]
 
 FROM app-base as app-dev
 
+ENV PATH $PATH:/app/node_modules/.bin
+
 
 
 FROM app-base as app-prod
