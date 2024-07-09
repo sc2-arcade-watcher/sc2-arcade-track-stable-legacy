@@ -11,35 +11,52 @@ export default fp(async (server, opts) => {
         schema: {
             querystring: {
                 type: 'object',
+                required: ['kind'],
                 properties: {
                     kind: {
                         type: 'string',
                         enum: Object.values(S2StatsPeriodKind),
                         default: S2StatsPeriodKind.Weekly,
                     },
+                    from: {
+                        type: 'string',
+                        format: 'date',
+                    },
+                    to: {
+                        type: 'string',
+                        format: 'date',
+                    },
                 },
             },
         },
     }, async (request, reply) => {
-        let tmpResult = await server.conn.getRepository(S2StatsPeriodRegion)
-            .createQueryBuilder('stRegion')
+        let qb = server.conn.getRepository(S2StatsPeriod)
+            .createQueryBuilder('stPer')
             .select([])
-            .innerJoin('stRegion.period', 'stPer')
+            // .leftJoinAndMapMany('stPer.regionStats', S2StatsPeriodRegion, 'stRegion', 'stRegion.periodId = stPer.id')
+            .leftJoin(S2StatsPeriodRegion, 'stRegion', 'stRegion.periodId = stPer.id')
             .addSelect('CAST(stPer.dateFrom AS CHAR)', 'date')
             .addSelect('GROUP_CONCAT(stRegion.regionId SEPARATOR \',\')', 'regions')
             .addSelect('GROUP_CONCAT(stRegion.lobbiesHosted SEPARATOR \',\')', 'lobbiesHosted')
             .addSelect('GROUP_CONCAT(stRegion.lobbiesStarted SEPARATOR \',\')', 'lobbiesStarted')
             .addSelect('GROUP_CONCAT(stRegion.participantsTotal SEPARATOR \',\')', 'participantsTotal')
-            .addSelect('GROUP_CONCAT(IFNULL(stRegion.participantsUniqueTotal, \'null\') SEPARATOR \',\')', 'participantsUniqueTotal')
+            .addSelect('GROUP_CONCAT(stRegion.participantsUniqueTotal SEPARATOR \',\')', 'participantsUniqueTotal')
             .andWhere('stPer.kind = :kind', { kind: request.query.kind })
             .andWhere('stPer.completed = 1')
             .addOrderBy('stPer.dateFrom', 'ASC')
-            .addOrderBy('stRegion.regionId', 'ASC')
             .groupBy('stPer.id')
-            .getRawMany()
         ;
 
-        const regions = await server.conn.getRepository(S2Region)
+        if (request.query.from) {
+            qb.andWhere('stPer.dateFrom >= :dateFrom', { dateFrom: request.query.from})
+        }
+        if (request.query.to) {
+            qb.andWhere('stPer.dateFrom <= :dateTo', { dateTo: request.query.to})
+        }
+
+        let tmpResult = await qb.getRawMany();
+
+        const regionsGlobal = await server.conn.getRepository(S2Region)
             .createQueryBuilder('region')
             .addOrderBy('region.id')
             .getMany()
@@ -51,21 +68,39 @@ export default fp(async (server, opts) => {
             'participantsTotal',
             'participantsUniqueTotal',
         ];
-        tmpResult = tmpResult.map(record => {
+
+        tmpResult.forEach(record => {
+            const recordRegions = record['regions'] === null ? [] : (record['regions'] as string).split(',').map(Number);
+
             for (const key of regionGroupedKeys) {
-                const values = (<string>record[key]).split(',').map(x => {
-                    if (x === 'null') return null;
-                    return Number(x);
-                });
-                for (const idx in regions) {
-                    record[key + regions[idx].code] = values[idx];
+                let values = [];
+
+                if (typeof record[key] === 'string') {
+                    values = (<string>record[key]).split(',').map(x => {
+                        if (x === 'null') return null;
+                        return Number(x);
+                    });
                 }
+                else if (record[key] === null) {
+                }
+                else {
+                    throw new Error('???');
+                }
+
+                for (const idx in regionsGlobal) {
+                    const valIdx = recordRegions.indexOf(regionsGlobal[idx].id);
+                    record[key + regionsGlobal[idx].code] = valIdx >= 0 ? values[idx] : null;
+                }
+
                 delete record[key];
             }
-            return record;
+
+            delete record['regions'];
         });
 
-        const organizedResult = Array.from(tmpResult.entries()).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+        // const organizedResult = Array.from(tmpResult.entries()).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+        const organizedResult = tmpResult;
+
         const finalResult: {[key: string]: number[]} = {};
         for (const k in organizedResult[0]) {
             finalResult[k] = organizedResult.flatMap(x => x[k]);

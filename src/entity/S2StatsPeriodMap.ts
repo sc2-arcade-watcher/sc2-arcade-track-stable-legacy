@@ -1,4 +1,4 @@
-import { Entity, PrimaryGeneratedColumn, Column, Index, Unique, ManyToOne, OneToMany } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, Index, Unique, ManyToOne, OneToMany, JoinColumn } from 'typeorm';
 import { S2StatsPeriod } from './S2StatsPeriod';
 
 @Entity()
@@ -12,8 +12,15 @@ export class S2StatsPeriodMap {
         onDelete: 'CASCADE',
         onUpdate: 'CASCADE',
     })
+    @JoinColumn()
     @Index()
     period: S2StatsPeriod;
+
+    @Column({
+        type: 'int',
+        // unsigned: true,
+    })
+    periodId: number;
 
     @Column({
         type: 'tinyint',

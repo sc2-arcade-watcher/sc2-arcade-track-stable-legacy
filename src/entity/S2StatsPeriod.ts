@@ -10,6 +10,7 @@ export enum S2StatsPeriodKind {
 
 @Entity()
 @Unique('kind_date_from_idx', ['kind', 'dateFrom'])
+@Unique('kind_date_to_idx', ['kind', 'dateTo'])
 export class S2StatsPeriod {
     @PrimaryGeneratedColumn()
     id: number;

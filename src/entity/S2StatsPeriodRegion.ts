@@ -13,8 +13,15 @@ export class S2StatsPeriodRegion {
         onDelete: 'CASCADE',
         onUpdate: 'CASCADE',
     })
+    @JoinColumn()
     @Index()
     period: S2StatsPeriod;
+
+    @Column({
+        type: 'int',
+        // unsigned: true,
+    })
+    periodId: number;
 
     @ManyToOne(type => S2Region, {
         nullable: false,
