@@ -103,6 +103,7 @@ services:
     # https://docs.imgproxy.net/configuration
     environment:
       IMGPROXY_BIND: ':8081'
+      IMGPROXY_PROMETHEUS_BIND: ':9090'
       # IMGPROXY_USE_ETAG: 'true'
       # IMGPROXY_LOG_LEVEL: 'warn'
       IMGPROXY_REPORT_DOWNLOADING_ERRORS: 'true'
@@ -125,6 +126,7 @@ services:
       IMGPROXY_LOCAL_FILESYSTEM_ROOT: '/data/public'
     expose:
       - 8081
+      - 9090
     volumes:
       - type: bind
         source: ${APP_DATA_DIR:?}/data/public
