@@ -218,6 +218,12 @@ export class JournalReader {
                     err.followingData.length
                 ]);
             }
+            else {
+                logger.error('unknown decoding err at', [
+                    this.jfeed.cursor,
+                    this.jfeed.baseDir,
+                ]);
+            }
             throw err;
         }
     }
