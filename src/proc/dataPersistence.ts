@@ -289,10 +289,8 @@ export class DataRecordPersistence extends ServiceProcess {
             }
 
             if (newProfileData.battleHandle !== null) {
-                if (s2profile.battleTag !== null && s2profile.battleTag !== newProfileData.battleHandle) {
-                    logger.info(`new battletag=${newProfileData.battleHandle} prev=${s2profile.battleTag} for ${s2profile.fullnameWithHandle}`);
-                }
                 if (s2profile.battleTag !== newProfileData.battleHandle) {
+                    logger.info(`new battletag=${newProfileData.battleHandle} prev=${s2profile.battleTag} for ${s2profile.fullnameWithHandle}`);
                     updatedProfile.battleTag = newProfileData.battleHandle;
                 }
             }
