@@ -91,7 +91,7 @@ abstract class BattleAPIBase {
     protected createAxios() {
         let netAgent: baseAget.Agent | http.Agent;
         const agentOptions = Object.assign<http.AgentOptions, http.AgentOptions>({
-            keepAlive: false,
+            keepAlive: true,
             maxSockets: 20,
         }, this.mConfig.network.httpAgent ?? {});
 
@@ -395,8 +395,8 @@ export class BattleAPI {
         const isWebGateway = modConfig.client.gateway?.sc2 === 'starcraft2.blizzard.com/en-us/api';
 
         this.throttle = pThrottle({
-            limit: isWebGateway ? 3 : 20,
-            interval: 2200,
+            limit: isWebGateway ? 3 : 21,
+            interval: 2000,
             strict: true,
         });
         this.oauth = new BattleOAuth(modConfig);
