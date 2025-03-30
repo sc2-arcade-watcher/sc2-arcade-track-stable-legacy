@@ -17,12 +17,14 @@ import { S2ProfileMatchMapName } from '../entity/S2ProfileMatchMapName';
 import { BattleMatchTracker } from '../bnet/battleTracker';
 import { GameRegion, GameLobbyStatus } from '../common';
 import { S2GameLobbyRepository } from '../repository/S2GameLobbyRepository';
+import { commaListOrRange } from '@app/cmd/cmdUtils';
 
 
 program.command('battle:sync-account')
-    .option<Number>('--concurrency <number>', 'concurrency', Number, 10)
-    .option<Number>('--id <number>', 'account id', Number)
+    .option<Number>('--concurrency <number>', 'concurrency', Number, 5)
+    .option<Number[]>('--account-id <number>', 'account id', (value, previous) => commaListOrRange(value), [])
     .option<Number>('--older-than <days>', '', Number)
+    .option('--desc', '', false)
     .action(async (cmd: program.Command) => {
         const conn = await orm.createConnection();
         const bData = new BattleDataUpdater(conn);
@@ -32,8 +34,10 @@ program.command('battle:sync-account')
             .select(['id'])
         ;
 
-        if (cmd.id) {
-            qb.andWhere('bnAccount.id = :accountId', { accountId: cmd.id }).limit(1);
+        qb.orderBy('lobby.id', cmd.desc ? 'DESC' : 'ASC');
+
+        if (cmd.id.length) {
+            qb.andWhere(`bnAccount.id IN (:accountId)`, { accountId: cmd.accountId as Number[] } );
         }
         else if (cmd.olderThan) {
             qb.andWhere('bnAccount.profilesUpdatedAt < DATE_SUB(UTC_TIMESTAMP(), INTERVAL :olderThan DAY)', {
@@ -72,7 +76,7 @@ program.command('battle:sync-account')
 program.command('battle:sync-profile')
     .option<Number>('--concurrency <number>', 'concurrency', Number, 20)
     .option<Number>('--chunk-size <number>', 'number of records to fetch per chunk', Number, 2000)
-    .option<Number[]>('--region <regionId>', 'region', (value, previous) => value.split(',').map(x => Number(x)), [])
+    .option<Number[]>('--region <regionId>', 'region', (value, previous) => commaListOrRange(value), [])
     .option<String>('--profile <handle>', 'profile handle', null)
     .option<Number>('--online-min <hours>', '', Number, null)
     .option<Number>('--online-max <hours>', '', Number, null)

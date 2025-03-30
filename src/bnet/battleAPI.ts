@@ -395,7 +395,7 @@ export class BattleAPI {
         const isWebGateway = modConfig.client.gateway?.sc2 === 'starcraft2.blizzard.com/en-us/api';
 
         this.throttle = pThrottle({
-            limit: isWebGateway ? 3 : 21,
+            limit: isWebGateway ? 2 : 30,
             interval: 2000,
             strict: true,
         });
@@ -449,7 +449,7 @@ export class BattleAPI {
 
                 // const isWebGateway = Boolean(error.config.baseURL?.startsWith(gatewayURL('starcraft2.blizzard.com/en-us/api')));
 
-                if ((error.config as any).retryAttempt && (error.config as any).retryAttempt > (isWebGateway ? 7 : 5)) {
+                if ((error.config as any).retryAttempt && (error.config as any).retryAttempt > (isWebGateway ? 7 : 4)) {
                     logger.warn(`bAPI exceeded retry limit clientName=${this.sc2.clientName} url=${url} errCode=${error?.code} status=${error?.response?.status}`);
                     throw error;
                 }
@@ -475,7 +475,7 @@ export class BattleAPI {
                         error.config.headers['Authorization'] = this.sc2.axios.defaults.headers['Authorization'];
                     }
                     else if (error?.response?.status === 429) {
-                        await sleep(2000 * Math.pow((error.config as any).retryAttempt, 1.4));
+                        await sleep(1000 * Math.pow((error.config as any).retryAttempt, 1.15));
                     }
                     else if (error?.response?.status === 500 && (error.config as any).retryAttempt <= 2) {
                         await sleep(300 * Math.pow((error.config as any).retryAttempt, 1.1));

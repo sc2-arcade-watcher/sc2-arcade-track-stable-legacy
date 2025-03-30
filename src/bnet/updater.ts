@@ -22,6 +22,7 @@ interface BattleTrackedProfile {
     matchHistoryUpdatedAt: Date | null;
     lastMatchAt: Date | null;
     cachedMatchesResult?: BattleUpdatedProfileCommon;
+    _lastDataRequestAt: Date | null;
     _cacheSyncOnDoneEvent?: TypedEvent<void>;
     _dataLoadOnDoneEvent?: TypedEvent<void>;
 }
@@ -55,6 +56,7 @@ export class BattleProfileUpdater {
                 profile: null,
                 matchHistoryUpdatedAt: null,
                 lastMatchAt: null,
+                _lastDataRequestAt: null,
                 _dataLoadOnDoneEvent: new TypedEvent(),
             };
             this.trackedProfiles.set(currProfKey, tProfile);
@@ -280,18 +282,18 @@ export class BattleProfileUpdater {
         // so gotta check the code when upgrading lib or fork it
         // @ts-expect-error - size prop is missing in typings
         let tpSize: number = this.trackedProfiles.size;
-        while (tpSize > this.cacheMaxSize) {
+        while (tpSize > (this.cacheMaxSize * 0.8)) {
             // @ts-expect-error - size prop is missing in typings
             tpSize = this.trackedProfiles.size;
             // @ts-expect-error - first prop is missing in typings
             const item: { key: string } = this.trackedProfiles.first;
             if (this.cachedProfiles.has(item.key)) {
                 logger.error(`cannot clear trackedProfiles[${item.key}] - referenced in cachedProfiles size=${tpSize}`);
-                break;
+                continue;
             }
             if (this.trackedProfiles.get(item.key)._cacheSyncOnDoneEvent || this.trackedProfiles.get(item.key)._dataLoadOnDoneEvent) {
                 logger.error(`cannot clear trackedProfiles[${item.key}] - referenced event size=${tpSize}`);
-                break;
+                continue;
             }
             this.trackedProfiles.delete(item.key);
             // logger.debug(`evicted trackedProfiles[${item.key}] size=${tpSize}`);
@@ -363,7 +365,7 @@ export class BattleProfileRefreshDirector extends ServiceProcess {
             {
                 name: 'stale',
                 qb: this.createQueryStale(),
-                cycleInterval: 60 * 60 * 24,
+                cycleInterval: 60 * 60 * 24 / 2,
                 priority: 0,
             },
         ];

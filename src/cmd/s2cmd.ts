@@ -4,20 +4,7 @@ import { createCmdQueueMapReviews, CmdMrevUpdateStrategy } from '../server/runne
 import { MapDataUpdateRequester, MapDataUpdatePlanner } from '../dataUpdateManager';
 import { GameRegion } from '../common';
 import { logger } from '../logger';
-
-const reRange = /^(\d+)-(\d+)$/;
-
-function commaListOrRange(value: string): number[] {
-    const m = value.match(reRange);
-    if (m) {
-        const start = Number(m[1]);
-        const length = Number(m[2]) - start + 1;
-        return Array.from({ length }, (_, i) => start + i);
-    }
-    else {
-        return value.split(',').map(Number);
-    }
-}
+import { commaListOrRange } from '@app/cmd/cmdUtils';
 
 program.command('s2cmd:mrev')
     .requiredOption<Number>('-r, --region <region-id>', '', Number)
