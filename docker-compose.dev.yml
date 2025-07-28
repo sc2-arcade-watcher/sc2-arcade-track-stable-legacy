@@ -49,7 +49,7 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.rule=Host(`static-sc2arcade.dev.talv.space`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls=true"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.certresolver=cf-dns"
+      # - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.certresolver=cf-dns"
     develop:
       watch:
         - path: ./docker/nginx
@@ -74,6 +74,8 @@ services:
     <<: [ *service_volumes, *service_node_expose ]
     build:
       <<: [ *service_build ]
+    command: |
+      nodemon -d 0.1 -w "out" out/src/bin/webapi.js
     networks:
       default: { priority: 20 }
       webproxy: { priority: 5 }
@@ -83,16 +85,16 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.rule=Host(`api-sc2arcade.dev.talv.space`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls=true"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.certresolver=cf-dns"
+      # - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.certresolver=cf-dns"
       # ---
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.rule=Host(`static-sc2arcade.dev.talv.space`) && PathPrefix(`/dimg/`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls=true"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.certresolver=cf-dns"
-    develop:
-      watch:
-        - path: ./src
-          action: rebuild
+      # - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.certresolver=cf-dns"
+    # develop:
+    #   watch:
+    #     - path: ./src
+    #       action: rebuild
 
   drec:
     <<: [ *service_volumes, *service_node_expose ]
@@ -103,6 +105,8 @@ services:
     <<: [ *service_volumes, *service_node_expose ]
     build:
       <<: [ *service_build ]
+    command:
+      nodemon -d 0.1 -w "out" out/src/bin/dsbot.js
 
   btrack:
     <<: [ *service_volumes, *service_node_expose ]

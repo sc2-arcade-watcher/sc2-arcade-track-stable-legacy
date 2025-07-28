@@ -30,7 +30,7 @@ x-build-secrets: &build_secrets
 x-service-build: &service_build
   build:
     context: .
-    target: app-prod
+    target: app-build
     <<: [*build_secrets]
 
 x-common-env: &common_env

@@ -20,3 +20,4 @@
 .env.*
 !.env.example
 docker-compose.override*.yml
+docker-compose.ext*.yml

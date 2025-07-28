@@ -9,7 +9,7 @@ module.exports = {
     host: process.env.STARC_SQL_HOST || 'db',
     port: process.env.STARC_SQL_PORT ? Number(process.env.STARC_SQL_PORT) : 3306,
     username: process.env.STARC_SQL_USER || 'db',
-    password: process.env.STARC_SQL_PASS || 'db',
+    password: process.env.STARC_SQL_PASSWORD || 'db',
     database: process.env.STARC_SQL_DATABASE || 'db',
     charset: 'utf8mb4',
     timezone: '+00:00',

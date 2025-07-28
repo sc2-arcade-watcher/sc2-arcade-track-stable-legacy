@@ -34,8 +34,8 @@ RUN --mount=type=cache,target=/var/cache/apk,sharing=locked  \
         mariadb-client
 
 WORKDIR /app
-RUN chown node:node /app
-USER node
+RUN chown 1000:1000 /app
+USER 1000
 
 COPY --from=s2mdec --link /go/s2mdec/cmd/s2mdec/s2mdec /usr/local/bin/s2mdec
 
@@ -48,17 +48,17 @@ ENV PATH $PATH:/app/node_modules/.bin
 
 
 
-FROM app-base as app-prod
+FROM app-base as app-build
 
-COPY --chown=node:node package.json yarn.lock ./
+COPY --chown=1000:1000 package.json yarn.lock ./
 
 RUN --mount=type=cache,target=/tmp/.yarn_cache,uid=1000 \
     YARN_CACHE_FOLDER=/tmp/.yarn_cache yarn install --pure-lockfile --no-interactive --ignore-scripts
 
-COPY --chown=node:node ./patches /app/patches
+COPY --chown=1000:1000 ./patches /app/patches
 
 RUN yarn run postinstall
 
-COPY --chown=node:node . .
+COPY --chown=1000:1000 . .
 
 RUN yarn run build
