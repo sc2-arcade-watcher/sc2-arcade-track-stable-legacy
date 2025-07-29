@@ -45,7 +45,7 @@ program.command('s2cmd:periodic')
         // await uPlanner.fetchMapsByRecentMatches(cmd.region);
         // return;
 
-        const maps = await uPlanner.fetchActiveMaps(cmd.region, 24 * 14 * 1);
+        const maps = await uPlanner.fetchActiveMaps(cmd.region, 24 * 20);
         const mreqs = await uPlanner.prepareMrevRequests(cmd.region, maps);
         if (cmd.dryRun) {
             logger.verbose('dry run', mreqs, mreqs.length);

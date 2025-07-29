@@ -5,7 +5,7 @@ import { JobsOptions } from 'bullmq';
 import { S2GameLobby } from './entity/S2GameLobby';
 import { S2Map } from './entity/S2Map';
 import { S2MapTracking } from './entity/S2MapTracking';
-import { subDays } from 'date-fns';
+import { differenceInMonths, differenceInYears, getDayOfYear, startOfYesterday, subDays } from 'date-fns';
 
 export interface CmdJobParams<T> {
     data: T;
@@ -133,7 +133,13 @@ ORDER BY region_id ASC, tmp.last_match_at DESC
         ;
         const mreqs: CmdMrevRequest[] = [];
         for (const item of await qb.getMany()) {
-            if (item.reviewsUpdatedEntirelyAt === null) {
+            if (
+                item.reviewsUpdatedEntirelyAt === null ||
+                (
+                    differenceInMonths(Date.now(), item.reviewsUpdatedEntirelyAt) >= 12) &&
+                    (getDayOfYear(startOfYesterday()) <= item.mapId % Math.min(60, 150 - differenceInYears(Date.now(), item.reviewsUpdatedEntirelyAt))
+                ) // at least twice per year permit full sync
+            ) {
                 mreqs.push({
                     mapId: item.mapId,
                     updateStrategy: CmdMrevUpdateStrategy.All,
@@ -141,7 +147,7 @@ ORDER BY region_id ASC, tmp.last_match_at DESC
                 });
             }
             else {
-                let fromDate = subDays(Date.now(), 365 * 3);
+                let fromDate = subDays(Date.now(), 120);
                 if (item.reviewsUpdatedPartiallyAt !== null && item.reviewsUpdatedPartiallyAt < fromDate) {
                     fromDate = subDays(item.reviewsUpdatedPartiallyAt, 1);
                 }
