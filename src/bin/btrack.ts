@@ -37,7 +37,7 @@ process.on('unhandledRejection', e => {
     const bProfUpdater = new BattleProfileUpdater(conn);
     const bmTracker = new BattleMatchTracker(conn, {
         regions: activeRegions,
-        concurrency: process.argv.length > 4 ? Number(process.argv[4]) : 40,
+        concurrency: process.argv.length > 4 ? Number(process.argv[4]) : 35,
     });
     const bmProvider = new BattleLobbyProvider(conn, bmTracker);
     const bWorkers: BattleWorker[] = [];
@@ -51,8 +51,8 @@ process.on('unhandledRejection', e => {
             bProfUpdateDirector: new BattleProfileRefreshDirector(conn, bProfUpdater, region, {
                 startStagger: activeRegions.length > 1 ? idx + 1 : 0,
                 concurrency: {
-                    [GameRegion.US]: 8,
-                    [GameRegion.EU]: 6,
+                    [GameRegion.US]: 7,
+                    [GameRegion.EU]: 4,
                     [GameRegion.KR]: 9,
                     [GameRegion.CN]: 0,
                 }[region],
