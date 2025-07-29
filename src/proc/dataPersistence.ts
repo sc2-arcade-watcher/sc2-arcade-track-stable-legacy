@@ -349,7 +349,6 @@ export class DataRecordPersistence extends ServiceProcess {
                 profileGameId: profileData.profileGameId,
                 battleTag: profileData.battleHandle,
                 deleted: charName === '',
-                lastOnlineAt: new Date(profileData.updatedAt * 1000)
             }, this.conn);
             logger.verbose(`created profile ${s2profile.fullnameWithHandle}`);
         }
