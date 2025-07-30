@@ -24,24 +24,9 @@ export default fp(async (server, opts) => {
             },
         },
         schema: {
+            hide: true,
             tags: ['Lobbies'],
             summary: 'Open and recently closed lobbies',
-            description: stripIndents`
-                List of active lobbies on the battle.net. In addition to \`open\` lobbies it also includes those which have been closed, if \`recentlyClosedThreshold\` is not \`0\`.
-
-                - Slot info associated with the lobby might not be immediately available, in which case an empty array will be returned.
-                - Amount of slots can change on very rare occasions. I've noticed this to happen in melee games specifically.
-                - Maximum amount of slots is 16. But only 15 can be occupied by either human or an AI. There's at least one map on the Arcade with 16 slots open, which shouldn't be possible, as SC2 is limited to 15 players. But the slot still appears as open, despite being unusable.
-                - Property \`slotsUpdatedAt\` indicates when the \`slots\` data has changed the last time - not when it was "checked" by the SC2 bot last time. Thus if no player join or leave it will remain the same.
-
-                Known issues:
-
-                - It's possible to have a human slot without \`profile\` linked (in which case it'll be \`null\`). It happens rather rarely and it's a result of a bug in the code of sc2 bot, that hasn't yet been eliminated.
-                - Sometimes the same lobby might be flagged as started/closed and then re-appear as open shortly after, in majority of the cases this happens due to a bug in the code of sc2 bot (again). However, it can also happen naturally - I'm not sure what conditions are leading to this.
-                - Endpoint might be slow to respond with every additional parameter set, that contributes to the amount of data which must be fetched.
-
-                *Will update above notice, once any of these problems will get addressed.*
-            `,
             querystring: {
                 type: 'object',
                 properties: {
@@ -54,30 +39,32 @@ export default fp(async (server, opts) => {
                     },
                     includeSlots: {
                         type: 'boolean',
-                        default: true,
+                        default: false,
                     },
                     includeSlotsProfile: {
                         type: 'boolean',
-                        default: true,
+                        default: false,
                     },
-                    includeSlotsJoinInfo: {
-                        type: 'boolean',
-                        default: true,
-                    },
-                    includeJoinHistory: {
-                        type: 'boolean',
-                        default: true,
-                    },
-                    recentlyClosedThreshold: {
-                        type: 'number',
-                        minimum: 0,
-                        maximum: 60,
-                        default: 20,
-                    },
+                    // includeSlotsJoinInfo: {
+                    //     type: 'boolean',
+                    //     default: false,
+                    // },
+                    // includeJoinHistory: {
+                    //     type: 'boolean',
+                    //     default: false,
+                    // },
+                    // recentlyClosedThreshold: {
+                    //     type: 'number',
+                    //     minimum: 0,
+                    //     maximum: 30,
+                    //     default: 0,
+                    // },
                 }
             },
         },
     }, async (request, reply) => {
+        // return reply.type('application/json').code(400).send();
+
         // that's really disgusting way of caching, but should do the job for now
         const cacheKey = JSON.stringify(Object.keys(request.query).sort().map(x => [x, request.query[x]]));
         let cReq = lcData.get(cacheKey);
@@ -126,24 +113,25 @@ export default fp(async (server, opts) => {
             if (request.query.includeSlotsProfile) {
                 lobbyRepo.addSlotsProfile(qb);
             }
-            if (request.query.includeSlotsJoinInfo) {
-                lobbyRepo.addSlotsJoinInfo(qb);
-            }
+            // if (request.query.includeSlotsJoinInfo) {
+            //     lobbyRepo.addSlotsJoinInfo(qb);
+            // }
         }
 
-        if (request.query.includeJoinHistory) {
-            lobbyRepo.addJoinHistory(qb);
-            qb.addOrderBy('joinHistory.id', 'ASC');
-        }
+        // if (request.query.includeJoinHistory) {
+        //     lobbyRepo.addJoinHistory(qb);
+        //     qb.addOrderBy('joinHistory.id', 'ASC');
+        // }
 
-        if (request.query.recentlyClosedThreshold) {
-            qb.andWhere('(lobby.closedAt IS NULL OR lobby.closedAt >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL :threshold SECOND))', {
-                threshold: request.query.recentlyClosedThreshold
-            });
-        }
-        else {
-            qb.andWhere('lobby.status = :status', { status: GameLobbyStatus.Open });
-        }
+        // if (request.query.recentlyClosedThreshold) {
+        //     qb.andWhere('(lobby.closedAt IS NULL OR lobby.closedAt >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL :threshold SECOND))', {
+        //         threshold: request.query.recentlyClosedThreshold
+        //     });
+        // }
+        // else {
+        //     qb.andWhere('lobby.status = :status', { status: GameLobbyStatus.Open });
+        // }
+        qb.andWhere('lobby.status = :status', { status: GameLobbyStatus.Open });
 
         if (request.query.regionId !== void 0) {
             qb.andWhere('lobby.regionId = :regionId', { regionId: request.query.regionId });
@@ -163,11 +151,10 @@ export default fp(async (server, opts) => {
             'lobby.mapVariantMode',
             'lobby.lobbyTitle',
             'lobby.hostName',
-            'lobby.slotsUpdatedAt',
-            // these below might be removed in the future
             'lobby.slotsHumansTaken',
             'lobby.slotsHumansTotal',
-            'lobby.snapshotUpdatedAt',
+            // 'lobby.slotsUpdatedAt',
+            // 'lobby.snapshotUpdatedAt',
         ]);
 
         const result = await qb.getMany();

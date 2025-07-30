@@ -30,6 +30,7 @@ export class S2GameLobbyRepository extends Repository<S2GameLobby> {
                 'map.name',
                 'map.iconHash',
                 'map.mainCategoryId',
+                'map.updatedAt',
             ]);
         }
 
@@ -41,6 +42,7 @@ export class S2GameLobbyRepository extends Repository<S2GameLobby> {
                 'extMod.bnetId',
                 'extMod.name',
                 'extMod.iconHash',
+                'extMod.updatedAt',
             ]);
         }
 
@@ -52,6 +54,7 @@ export class S2GameLobbyRepository extends Repository<S2GameLobby> {
                 'multiMod.bnetId',
                 'multiMod.name',
                 'multiMod.iconHash',
+                'multiMod.updatedAt',
             ]);
         }
 
@@ -109,6 +112,7 @@ export class S2GameLobbyRepository extends Repository<S2GameLobby> {
                 'joinHistoryProfile.profileId',
                 'joinHistoryProfile.name',
                 'joinHistoryProfile.discriminator',
+                'joinHistoryProfile.avatar',
             ])
         ;
         return qb;
@@ -127,6 +131,7 @@ export class S2GameLobbyRepository extends Repository<S2GameLobby> {
                 'titleHistoryProfile.profileId',
                 'titleHistoryProfile.name',
                 'titleHistoryProfile.discriminator',
+                'titleHistoryProfile.avatar',
             ])
             .addOrderBy('titleHistory.date', 'ASC')
         ;

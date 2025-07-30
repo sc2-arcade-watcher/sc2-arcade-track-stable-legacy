@@ -61,18 +61,18 @@ export default fp(async (server, opts) => {
                         type: 'boolean',
                         default: false,
                     },
-                    includeSlotsProfile: {
-                        type: 'boolean',
-                        default: false,
-                    },
-                    includeSlotsJoinInfo: {
-                        type: 'boolean',
-                        default: false,
-                    },
-                    includeJoinHistory: {
-                        type: 'boolean',
-                        default: false,
-                    },
+                    // includeSlotsProfile: {
+                    //     type: 'boolean',
+                    //     default: false,
+                    // },
+                    // includeSlotsJoinInfo: {
+                    //     type: 'boolean',
+                    //     default: false,
+                    // },
+                    // includeJoinHistory: {
+                    //     type: 'boolean',
+                    //     default: false,
+                    // },
                     includeMatchResult: {
                         type: 'boolean',
                         default: false,
@@ -199,7 +199,7 @@ export default fp(async (server, opts) => {
         }
 
         qbFinal.addSelect([
-            'lobby.id',
+            // 'lobby.id',
             'lobby.regionId',
             'lobby.bnetBucketId',
             'lobby.bnetRecordId',
@@ -219,17 +219,17 @@ export default fp(async (server, opts) => {
 
         if (request.query.includeSlots) {
             lobbyRepo.addSlots(qbFinal);
-            if (request.query.includeSlotsProfile) {
-                lobbyRepo.addSlotsProfile(qbFinal);
-            }
-            if (request.query.includeSlotsJoinInfo) {
-                lobbyRepo.addSlotsJoinInfo(qbFinal);
-            }
+            // if (request.query.includeSlotsProfile) {
+            //     lobbyRepo.addSlotsProfile(qbFinal);
+            // }
+            // if (request.query.includeSlotsJoinInfo) {
+            //     lobbyRepo.addSlotsJoinInfo(qbFinal);
+            // }
         }
 
-        if (request.query.includeJoinHistory) {
-            lobbyRepo.addJoinHistory(qbFinal);
-        }
+        // if (request.query.includeJoinHistory) {
+        //     lobbyRepo.addJoinHistory(qbFinal);
+        // }
 
         return reply.code(200).sendWithCursorPagination({
             raw: lbIds,

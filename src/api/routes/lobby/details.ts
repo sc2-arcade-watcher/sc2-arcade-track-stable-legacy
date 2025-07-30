@@ -23,6 +23,34 @@ export default fp(async (server, opts) => {
                     bnetRecordId: {
                         type: 'number',
                     },
+                    includeMapInfo: {
+                        type: 'boolean',
+                        default: false,
+                    },
+                    includeSlots: {
+                        type: 'boolean',
+                        default: false,
+                    },
+                    includeSlotsProfile: {
+                        type: 'boolean',
+                        default: false,
+                    },
+                    includeSlotsJoinInfo: {
+                        type: 'boolean',
+                        default: false,
+                    },
+                    includeJoinHistory: {
+                        type: 'boolean',
+                        default: false,
+                    },
+                    includeMatchResult: {
+                        type: 'boolean',
+                        default: false,
+                    },
+                    includeMatchPlayers: {
+                        type: 'boolean',
+                        default: false,
+                    },
                 }
             },
         },
@@ -38,22 +66,33 @@ export default fp(async (server, opts) => {
             })
         ;
 
-        lobbyRepo.addMapInfo(qb);
-        lobbyRepo.addSlots(qb);
-        lobbyRepo.addSlotsProfile(qb);
-        lobbyRepo.addSlotsJoinInfo(qb);
-        lobbyRepo.addJoinHistory(qb);
-        lobbyRepo.addTitleHistory(qb);
-        // lobbyRepo.addMatchResult(qb);
+        if (request.query.includeMapInfo) {
+            lobbyRepo.addMapInfo(qb);
+        }
 
-        qb.addSelect([
-            'profile.avatar',
-            'joinHistoryProfile.avatar',
-            'titleHistoryProfile.avatar',
-            'map.updatedAt',
-            'extMod.updatedAt',
-            'multiMod.updatedAt',
-        ]);
+        if (request.query.includeSlots) {
+            lobbyRepo.addSlots(qb);
+            qb.addOrderBy('slot.slotNumber', 'ASC');
+            if (request.query.includeSlotsProfile) {
+                lobbyRepo.addSlotsProfile(qb);
+            }
+            if (request.query.includeSlotsJoinInfo) {
+                lobbyRepo.addSlotsJoinInfo(qb);
+            }
+        }
+
+        if (request.query.includeJoinHistory) {
+            lobbyRepo.addJoinHistory(qb);
+            qb.addOrderBy('joinHistory.id', 'ASC');
+
+            lobbyRepo.addTitleHistory(qb);
+        }
+
+        if (request.query.includeMatchResult) {
+            lobbyRepo.addMatchResult(qb, {
+                playerProfiles: request.query.includeMatchPlayers,
+            });
+        }
 
         qb.addSelect([
             'lobby.regionId',
@@ -76,16 +115,13 @@ export default fp(async (server, opts) => {
             'lobby.snapshotUpdatedAt',
         ]);
 
-        qb.addOrderBy('slot.slotNumber', 'ASC');
-        qb.addOrderBy('joinHistory.id', 'ASC');
-
         const result = await qb.getOne();
         if (!result) {
             return reply.type('application/json').code(404).send();
         }
 
         if (result.status !== GameLobbyStatus.Open) {
-            reply.header('Cache-control', 'public, maxage=60, s-maxage=300');
+            reply.header('Cache-control', 'public, maxage=10, s-maxage=30');
         }
 
         return reply.type('application/json').send(result);
