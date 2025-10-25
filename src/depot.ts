@@ -40,7 +40,7 @@ export class NestedHashDir {
 
 function getDepotURL(region: string, filename?: string) {
     if (region.toLowerCase() === 'cn') {
-        return `http://${region.toLowerCase()}-sc2.depot.battlenet.com.cn:1119/${filename ?? ''}`;
+        return `https://${region.toLowerCase()}-s2-depot.necdn.leihuo.netease.com/${filename ?? ''}`;
     }
     else {
         return `https://${region.toLowerCase()}-s2-depot.classic.blizzard.com/${filename ?? ''}`;
