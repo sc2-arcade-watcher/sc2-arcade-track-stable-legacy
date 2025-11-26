@@ -210,6 +210,7 @@ class SubscriptionNewDmCommand extends SubscriptionNewCommand {
             name: 'sub.new.dm',
             guildOnly: false,
             dmOnly: true,
+            staffOnly: true,
         };
         super(client, info);
         this.description += ' (via DM)';
