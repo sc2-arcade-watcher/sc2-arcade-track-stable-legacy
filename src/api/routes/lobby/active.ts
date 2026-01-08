@@ -3,6 +3,7 @@ import { stripIndents } from 'common-tags';
 import { GameLobbyStatus } from '../../../common';
 import { S2GameLobbyRepository } from '../../../repository/S2GameLobbyRepository';
 import { TypedEvent } from '../../../helpers';
+import { AccountPrivileges } from '@app/entity/AppAccount';
 
 export default fp(async (server, opts) => {
     type lCacheData = {
@@ -27,6 +28,9 @@ export default fp(async (server, opts) => {
             hide: true,
             tags: ['Lobbies'],
             summary: 'Open and recently closed lobbies',
+            description: stripIndents`
+                Privileged endpoint. Might be removed, changed at any moment. Please contact us (Discord / Github issue) if you're interested in using it.
+            `,
             querystring: {
                 type: 'object',
                 properties: {
@@ -45,25 +49,37 @@ export default fp(async (server, opts) => {
                         type: 'boolean',
                         default: false,
                     },
-                    // includeSlotsJoinInfo: {
-                    //     type: 'boolean',
-                    //     default: false,
-                    // },
-                    // includeJoinHistory: {
-                    //     type: 'boolean',
-                    //     default: false,
-                    // },
-                    // recentlyClosedThreshold: {
-                    //     type: 'number',
-                    //     minimum: 0,
-                    //     maximum: 30,
-                    //     default: 0,
-                    // },
+                    includeSlotsJoinInfo: {
+                        type: 'boolean',
+                        default: false,
+                    },
+                    includeJoinHistory: {
+                        type: 'boolean',
+                        default: false,
+                    },
+                    recentlyClosedThreshold: {
+                        type: 'number',
+                        minimum: 0,
+                        maximum: 120,
+                        default: 0,
+                    },
                 }
             },
         },
     }, async (request, reply) => {
-        // return reply.type('application/json').code(400).send();
+        let isRequestPermitted = true;
+        if (
+            request.params.includeSlotsJoinInfo !== false ||
+            request.params.includeJoinHistory !== false ||
+            request.params.recentlyClosedThreshold !== 0
+        ) {
+            isRequestPermitted = await server.accessManager.isAuthorized({
+                userAccount: request.userAccount,
+                kind: AccountPrivileges.Overseer
+            });
+        }
+        if (!isRequestPermitted) return reply.type('application/json').code(403).send();
+
 
         // that's really disgusting way of caching, but should do the job for now
         const cacheKey = JSON.stringify(Object.keys(request.query).sort().map(x => [x, request.query[x]]));
@@ -113,25 +129,25 @@ export default fp(async (server, opts) => {
             if (request.query.includeSlotsProfile) {
                 lobbyRepo.addSlotsProfile(qb);
             }
-            // if (request.query.includeSlotsJoinInfo) {
-            //     lobbyRepo.addSlotsJoinInfo(qb);
-            // }
+
+            if (request.query.includeSlotsJoinInfo) {
+                lobbyRepo.addSlotsJoinInfo(qb);
+            }
         }
 
-        // if (request.query.includeJoinHistory) {
-        //     lobbyRepo.addJoinHistory(qb);
-        //     qb.addOrderBy('joinHistory.id', 'ASC');
-        // }
+        if (request.query.includeJoinHistory) {
+            lobbyRepo.addJoinHistory(qb);
+            qb.addOrderBy('joinHistory.id', 'ASC');
+        }
 
-        // if (request.query.recentlyClosedThreshold) {
-        //     qb.andWhere('(lobby.closedAt IS NULL OR lobby.closedAt >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL :threshold SECOND))', {
-        //         threshold: request.query.recentlyClosedThreshold
-        //     });
-        // }
-        // else {
-        //     qb.andWhere('lobby.status = :status', { status: GameLobbyStatus.Open });
-        // }
-        qb.andWhere('lobby.status = :status', { status: GameLobbyStatus.Open });
+        if (request.query.recentlyClosedThreshold) {
+            qb.andWhere('(lobby.closedAt IS NULL OR lobby.closedAt >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL :threshold SECOND))', {
+                threshold: request.query.recentlyClosedThreshold
+            });
+        }
+        else {
+            qb.andWhere('lobby.status = :status', { status: GameLobbyStatus.Open });
+        }
 
         if (request.query.regionId !== void 0) {
             qb.andWhere('lobby.regionId = :regionId', { regionId: request.query.regionId });
@@ -153,8 +169,8 @@ export default fp(async (server, opts) => {
             'lobby.hostName',
             'lobby.slotsHumansTaken',
             'lobby.slotsHumansTotal',
-            // 'lobby.slotsUpdatedAt',
-            // 'lobby.snapshotUpdatedAt',
+            'lobby.slotsUpdatedAt',
+            'lobby.snapshotUpdatedAt',
         ]);
 
         const result = await qb.getMany();

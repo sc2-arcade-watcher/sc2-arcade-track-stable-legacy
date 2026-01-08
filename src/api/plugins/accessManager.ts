@@ -15,6 +15,8 @@ import { S2ProfileAccountLink } from '../../entity/S2ProfileAccountLink';
 import { APIAccessActionPolicy } from '../../config/api-access';
 import { registeredConfigSchemas } from '../../config';
 
+const MapAbandonedDownloadTimeOffset = 365 * 4
+
 export enum MapAccessAttributes {
     Details,
     Download,
@@ -29,6 +31,7 @@ export enum ProfileAccessAttributes {
 
 interface IAccessManager {
     init(): Promise<void>;
+    isAuthorized(params: { userAccount: AppAccount, kind: AccountPrivileges }): Promise<boolean>;
     isMapAccessGranted(kind: MapAccessAttributes, mapOrHeadermap: S2Map | S2MapHeader, userAccount?: AppAccount): Promise<boolean>;
     isMapAccessGranted(kind: MapAccessAttributes[], mapOrHeader: S2Map | S2MapHeader, userAccount?: AppAccount): Promise<boolean[]>;
     isProfileAccessGranted(kind: ProfileAccessAttributes, profile: S2Profile | PlayerProfileParams, userAccount?: AppAccount): Promise<boolean>;
@@ -49,7 +52,7 @@ function getEffectiveAccountPreferences(account: BnAccount | null, profile?: S2P
         else {
             if (
                 ['mapPubDownload', 'mapPrivDownload'].indexOf(key) !== -1 &&
-                dayDiff <= 365 * 2
+                dayDiff <= MapAbandonedDownloadTimeOffset
             ) {
                 (preferences as any)[key] = false;
             }
@@ -81,6 +84,12 @@ class AccessManager implements IAccessManager {
             if (rule.value && !rule.value.has(phandle)) continue;
             return rule.action;
         }
+    }
+
+    async isAuthorized(params: { userAccount?: AppAccount , kind: AccountPrivileges }): Promise<boolean> {
+        if (typeof params.userAccount === void 0) return false;
+
+        return (params.userAccount.privileges & params.kind) === params.kind;
     }
 
     // @ts-ignore
@@ -145,7 +154,13 @@ class AccessManager implements IAccessManager {
         const results: boolean[] = [];
         const kinds = Array.isArray(kind) ? kind : [kind];
         for (const currKind of kinds) {
-            if (userAccount && userAccount.privileges & AccountPrivileges.SuperAdmin) {
+            if (
+                userAccount &&
+                (
+                    this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.Moderator }) ||
+                    this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })
+                )
+            ) {
                 results.push(true);
                 continue;
             }
@@ -186,7 +201,13 @@ class AccessManager implements IAccessManager {
     }
 
     async isProfileAccessGranted(kind: ProfileAccessAttributes, profile: PlayerProfileParams, userAccount?: AppAccount): Promise<boolean> {
-        if (userAccount && userAccount.privileges & AccountPrivileges.SuperAdmin) {
+        // allow access if requesting user is privileged regardless of privacy settings
+        if (
+            userAccount && (
+                this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.Moderator }) ||
+                this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })
+            )
+        ) {
             return true;
         }
 
