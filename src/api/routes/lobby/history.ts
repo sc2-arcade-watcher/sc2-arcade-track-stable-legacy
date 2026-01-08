@@ -61,14 +61,14 @@ export default fp(async (server, opts) => {
                         type: 'boolean',
                         default: false,
                     },
-                    // includeSlotsProfile: {
-                    //     type: 'boolean',
-                    //     default: false,
-                    // },
-                    // includeSlotsJoinInfo: {
-                    //     type: 'boolean',
-                    //     default: false,
-                    // },
+                    includeSlotsProfile: {
+                        type: 'boolean',
+                        default: false,
+                    },
+                    includeSlotsJoinInfo: {
+                        type: 'boolean',
+                        default: false,
+                    },
                     // includeJoinHistory: {
                     //     type: 'boolean',
                     //     default: false,
@@ -219,12 +219,12 @@ export default fp(async (server, opts) => {
 
         if (request.query.includeSlots) {
             lobbyRepo.addSlots(qbFinal);
-            // if (request.query.includeSlotsProfile) {
-            //     lobbyRepo.addSlotsProfile(qbFinal);
-            // }
-            // if (request.query.includeSlotsJoinInfo) {
-            //     lobbyRepo.addSlotsJoinInfo(qbFinal);
-            // }
+            if (request.query.includeSlotsProfile) {
+                lobbyRepo.addSlotsProfile(qbFinal);
+            }
+            if (request.query.includeSlotsJoinInfo) {
+                lobbyRepo.addSlotsJoinInfo(qbFinal);
+            }
         }
 
         // if (request.query.includeJoinHistory) {
