@@ -1260,11 +1260,29 @@ export class LobbyReporterTask extends BotTask {
 
     protected async releaseLobbyMessage(trackedLobby: TrackedGameLobby, lobbyMsg: PostedGameLobby, msg?: Message) {
         trackedLobby.postedMessages.delete(lobbyMsg);
+
+        // TODO: CLEANUP
+        const isPremiumServer = [
+            '708210126489649213',  // S T A G
+            '247481703919124480',  // Star Battle Kollectiv
+            '358947344886267904',  // 🤬 𝕊𝕥𝕒𝕣 𝔹𝕒𝕥𝕥𝕝𝕖 🤬
+            '1376262199928033411', // Star Battle Community
+            '1397280378154385448', // SC2Arcade.com
+            '329031801504923648',  // Aeon of Storms
+        ].includes(String(lobbyMsg?.msg?.guildId));
+
         const isCompleted = (
             typeof msg === 'undefined' ||
             typeof lobbyMsg.msg.subscription === 'undefined' ||
             lobbyMsg.msg.subscription === null ||
-            (trackedLobby.lobby.status === GameLobbyStatus.Started && lobbyMsg.msg.subscription.deleteMessageStarted) ||
+            (
+                trackedLobby.lobby.status === GameLobbyStatus.Started &&
+                lobbyMsg.msg.subscription.deleteMessageStarted
+            ) ||
+            (
+                trackedLobby.lobby.status === GameLobbyStatus.Started &&
+                !isPremiumServer
+            ) ||
             trackedLobby.lobby.status !== GameLobbyStatus.Started
         );
         await this.conn.getRepository(DsGameLobbyMessage).update(
