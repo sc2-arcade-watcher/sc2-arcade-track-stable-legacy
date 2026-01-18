@@ -67,14 +67,13 @@ export default fp(async (server, opts) => {
 
         const depMap = await server.mapResolver.resolveMapDependencies(map.regionId, map.bnetId);
         const depList = await Promise.all(Array.from(depMap.values()).map(async depItem => {
-            depItem.mapHeader.headerHash = null;
-
             const canDownload = await server.accessManager.isMapAccessGranted(
                 MapAccessAttributes.Download,
                 depItem.mapHeader,
                 request.userAccount
             );
             if (!canDownload) {
+                depItem.mapHeader.headerHash = null;
                 depItem.mapHeader.archiveHash = null;
             }
 
