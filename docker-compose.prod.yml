@@ -71,7 +71,7 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.tls.domains[0].sans=*.sc2arcade.com"
       - "traefik.http.middlewares.${COMPOSE_PROJECT_NAME:??}-md-strippath.stripprefix.forceslash=false"
       - "traefik.http.middlewares.${COMPOSE_PROJECT_NAME:??}-md-strippath.stripprefix.prefixes=/api"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.middlewares=www-strip@file,${COMPOSE_PROJECT_NAME:??}-md-strippath@docker,real-ip-cf@file"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.middlewares=www-strip@file,${COMPOSE_PROJECT_NAME:??}-md-strippath@docker,sc2arcade-api-set@file"
       # api standalone
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.rule=Host(`api.sc2arcade.com`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.entrypoints=websecure"
@@ -79,7 +79,7 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.certresolver=cf-dns"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.domains[0].main=sc2arcade.com"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.tls.domains[0].sans=*.sc2arcade.com"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.middlewares=real-ip-cf@file"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-webapi.middlewares=sc2arcade-api-set@file"
       # static standalone
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.rule=Host(`static.sc2arcade.com`) && PathPrefix(`/dimg/`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.entrypoints=websecure"
@@ -87,7 +87,7 @@ services:
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.certresolver=cf-dns"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.domains[0].main=sc2arcade.com"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.tls.domains[0].sans=*.sc2arcade.com"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.middlewares=real-ip-cf@file"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static.middlewares=sc2arcade-api-set@file"
     stop_grace_period: 20s
 
   drec:
