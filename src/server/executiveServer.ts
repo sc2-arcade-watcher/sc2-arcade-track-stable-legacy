@@ -745,7 +745,7 @@ export class ExecutiveServer {
 
     protected async onCmdPostResponse(cr: ConnectedRunner, msg: MessageS2CmdPostResponse) {
         for (const mresp of msg.responses) {
-            await cr?.context.cmdProcessor[mresp.ckind].postResponse(mresp);
+            await cr.context.cmdProcessor[mresp.ckind]?.postResponse(mresp);
         }
         cr.ack(msg);
     }
