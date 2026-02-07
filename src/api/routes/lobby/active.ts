@@ -28,9 +28,6 @@ export default fp(async (server, opts) => {
             hide: true,
             tags: ['Lobbies'],
             summary: 'Open and recently closed lobbies',
-            description: stripIndents`
-                Privileged endpoint. Might be removed, changed at any moment. Please contact us (Discord / Github issue) if you're interested in using it.
-            `,
             querystring: {
                 type: 'object',
                 properties: {
@@ -169,8 +166,6 @@ export default fp(async (server, opts) => {
             'lobby.hostName',
             'lobby.slotsHumansTaken',
             'lobby.slotsHumansTotal',
-            'lobby.slotsUpdatedAt',
-            'lobby.snapshotUpdatedAt',
         ]);
 
         const result = await qb.getMany();

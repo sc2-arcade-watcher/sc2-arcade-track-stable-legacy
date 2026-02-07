@@ -29,7 +29,7 @@ export enum ProfileAccessAttributes {
     PrivateMapList,
 }
 
-interface IAccessManager {
+export type IAccessManager = {
     init(): Promise<void>;
     isAuthorized(params: { userAccount: AppAccount, kind: AccountPrivileges }): Promise<boolean>;
     isMapAccessGranted(kind: MapAccessAttributes, mapOrHeadermap: S2Map | S2MapHeader, userAccount?: AppAccount): Promise<boolean>;
@@ -87,7 +87,7 @@ class AccessManager implements IAccessManager {
     }
 
     async isAuthorized(params: { userAccount?: AppAccount , kind: AccountPrivileges }): Promise<boolean> {
-        if (typeof params.userAccount === void 0) return false;
+        if (typeof params.userAccount === 'undefined') return false;
 
         return (params.userAccount.privileges & params.kind) === params.kind;
     }
@@ -267,13 +267,23 @@ class AccessManager implements IAccessManager {
     }
 }
 
-declare module 'fastify' {
-    export interface FastifyInstance {
-        accessManager: IAccessManager;
-    }
-}
 
 export default fp(async (server, opts) => {
     server.decorate('accessManager', new AccessManager(server.conn));
     await server.accessManager.init();
 });
+
+//
+// PER REQUEST
+//
+
+// declare module 'fastify' {
+//     interface FastifyRequest {
+//         // parseCursorPagination(this: FastifyRequest, opts?: CursorPaginationParams): CursorPaginationQuery;
+//     }
+// }
+
+// export default fp(async (server, opts) => {
+//     // server.decorateRequest('parseCursorPagination', function (this: FastifyRequest<{ Querystring: any }>, opts: CursorPaginationParams = {}) {
+//     });
+// });

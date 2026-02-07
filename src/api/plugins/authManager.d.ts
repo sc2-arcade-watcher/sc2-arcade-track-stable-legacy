@@ -8,7 +8,7 @@ declare module 'fastify' {
     }
 
     export interface FastifyRequest {
-        userToken?: AppAccountToken | null;
-        userAccount?: AppAccount | null;
+        userToken?: AppAccountToken | undefined;
+        userAccount?: AppAccount | undefined;
     }
 }

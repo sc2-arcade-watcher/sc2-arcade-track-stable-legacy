@@ -48,6 +48,7 @@
         "node_modules",
     ],
     "files": [
+        "./src/api/plugins/accessManager.d.ts",
         "./src/api/plugins/authManager.d.ts",
         "./src/api/oas.d.ts"
     ],

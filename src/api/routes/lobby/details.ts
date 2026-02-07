@@ -1,6 +1,7 @@
 import fp from 'fastify-plugin';
 import { S2GameLobbyRepository } from '../../../repository/S2GameLobbyRepository';
 import { GameLobbyStatus } from '../../../common';
+import { AccountPrivileges } from '@app/entity/AppAccount';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -108,12 +109,16 @@ export default fp(async (server, opts) => {
             'lobby.mapVariantMode',
             'lobby.lobbyTitle',
             'lobby.hostName',
-            'lobby.slotsUpdatedAt',
-            // these below might be removed in the future
-            'lobby.slotsHumansTaken',
-            'lobby.slotsHumansTotal',
-            'lobby.snapshotUpdatedAt',
         ]);
+
+        if (server.accessManager.isAuthorized({ userAccount: request.userAccount, kind: AccountPrivileges.Overseer })) {
+            qb.addSelect([
+                'lobby.slotsUpdatedAt',
+                'lobby.slotsHumansTaken',
+                'lobby.slotsHumansTotal',
+                'lobby.snapshotUpdatedAt',
+            ]);
+        }
 
         const result = await qb.getOne();
         if (!result) {
