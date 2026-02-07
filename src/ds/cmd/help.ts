@@ -16,6 +16,7 @@ export type HelpArgs = {
 export class HelpCommand extends GeneralCommand {
     constructor(client: DsBot) {
         super(client, {
+            staffOnly: true,
             name: 'help',
             group: 'util',
             description: 'Displays a list of available commands, or detailed information for a specified command.',

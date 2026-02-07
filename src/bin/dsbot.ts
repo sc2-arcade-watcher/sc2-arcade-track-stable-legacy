@@ -13,12 +13,11 @@ import { GuildsOverviewCommand } from '../ds/cmd/admin';
 import { oneLine } from 'common-tags';
 
 export class DsBot extends CommandoClient {
-    readonly issueTracker: string;
     conn: orm.Connection;
     tasks: {
         lreporter: LobbyReporterTask;
         subscription: SubscriptionsTask,
-        status: StatusTask;
+        status?: StatusTask;
     };
     doShutdown: boolean;
 
@@ -26,7 +25,7 @@ export class DsBot extends CommandoClient {
         options = Object.assign<CommandoClientOptions, CommandoClientOptions>({
             // commando
             owner: process.env.DS_BOT_OWNER,
-            commandPrefix: '.',
+            commandPrefix: 'aw;',
             // commandEditableDuration: 300,
             nonCommandEditable: false,
 
@@ -59,7 +58,6 @@ export class DsBot extends CommandoClient {
             }
         }, options);
         super(options);
-        this.issueTracker = 'https://github.com/sc2-arcade-watcher/issue-tracker/issues?q=is%3Aissue+';
         this.doShutdown = false;
 
         this.on('error', (e) => logger.error(e.message, e));
@@ -110,7 +108,7 @@ export class DsBot extends CommandoClient {
         this.registry.registerDefaultCommands({
             help: false,
             prefix: false,
-            ping: true,
+            ping: false,
             eval: false,
             commandState: false,
             unknownCommand: false,
@@ -129,7 +127,7 @@ export class DsBot extends CommandoClient {
         this.tasks = {
             lreporter: new LobbyReporterTask(this),
             subscription: new SubscriptionsTask(this),
-            status: new StatusTask(this)
+            // status: new StatusTask(this)
         };
 
         await Promise.all(Object.values(this.tasks).map(async v => {

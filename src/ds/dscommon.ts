@@ -145,7 +145,6 @@ export abstract class GeneralCommand extends Command {
 
             return msg.reply(stripIndents`
                 An error occurred while running the command.
-                If the problem persists please report it on the issue tracker: <${this.client.issueTracker}>.
                 Report ID: \`${reportId}\` (please include it, when reporting issue).
             `);
         }
