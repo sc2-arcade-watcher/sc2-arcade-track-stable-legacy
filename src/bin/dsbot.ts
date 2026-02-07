@@ -4,7 +4,6 @@ import { setupFileLogger, logger } from '../logger';
 import { CommandoClient, CommandoClientOptions, FriendlyError } from 'discord.js-commando';
 import { BotTask } from '../ds/dscommon';
 import { LobbyReporterTask } from '../ds/mod/lobbyReporter';
-import { InviteCommand } from '../ds/cmd/general';
 import { StatusTask } from '../ds/mod/status';
 import { DMChannel, Intents, UserResolvable, HTTPError } from 'discord.js';
 import { SubscriptionsTask } from '../ds/mod/subscriptions';
@@ -117,7 +116,6 @@ export class DsBot extends CommandoClient {
             unknownCommand: false,
         });
         this.registry.registerCommand(HelpCommand);
-        this.registry.registerCommand(InviteCommand);
         this.registry.registerCommand(LobbyPublishCommand);
         this.registry.registerCommand(GuildsOverviewCommand);
     }
