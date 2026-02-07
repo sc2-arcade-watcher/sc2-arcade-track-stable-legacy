@@ -1376,6 +1376,7 @@ interface LobbyEmbedOptions {
     showLeavers: boolean;
     showTimestamps: boolean;
     showThumbnail: boolean;
+    showTitle: boolean;
 }
 
 function embedGameLobby(s2gm: S2GameLobby, cfg?: Partial<LobbyEmbedOptions>): MessageEmbedOptions {
@@ -1384,6 +1385,7 @@ function embedGameLobby(s2gm: S2GameLobby, cfg?: Partial<LobbyEmbedOptions>): Me
         showLeavers: false,
         showTimestamps: false,
         showThumbnail: true,
+        showTitle: false,
     }, cfg);
 
     const em: MessageEmbedOptions = {
@@ -1395,10 +1397,21 @@ function embedGameLobby(s2gm: S2GameLobby, cfg?: Partial<LobbyEmbedOptions>): Me
         },
     };
 
-    if (cfg.showThumbnail && s2gm.map) {
-        em.thumbnail = {
-            url: `https://static.sc2arcade.com/dimg/${s2gm.map.iconHash}.jpg?region=${GameRegion[s2gm.regionId].toLowerCase()}`,
-        };
+    if (cfg.showThumbnail) {
+        let iconHash: string = undefined;
+
+        if (s2gm.extMod) {
+            iconHash = s2gm.extMod.iconHash;
+        }
+        else if (s2gm.map) {
+            iconHash = s2gm.map.iconHash;
+        }
+
+        if (iconHash) {
+            em.thumbnail = {
+                url: `https://static.sc2arcade.com/dimg/${iconHash}.jpg?region=${GameRegion[s2gm.regionId].toLowerCase()}`,
+            };
+        }
     }
 
     switch (s2gm.regionId) {
@@ -1465,6 +1478,11 @@ function embedGameLobby(s2gm: S2GameLobby, cfg?: Partial<LobbyEmbedOptions>): Me
 
     if (s2gm.extModBnetId) {
         em.fields.push({
+            name: `Map`,
+            value: s2gm.map?.name ?? battleMapLink(s2gm.regionId, s2gm.mapBnetId),
+            inline: false,
+        });
+        em.fields.push({
             name: `Extension mod`,
             value: s2gm.extMod?.name ?? battleMapLink(s2gm.regionId, s2gm.extModBnetId),
             inline: false,
@@ -1478,7 +1496,8 @@ function embedGameLobby(s2gm: S2GameLobby, cfg?: Partial<LobbyEmbedOptions>): Me
         em.footer.text = `${s2gm.mapVariantIndex}`;
     }
 
-    if (!s2gm.match && s2gm.lobbyTitle) {
+    // display lobby title
+    if (cfg.showTitle && !s2gm.match && s2gm.lobbyTitle) {
         em.fields.push({
             name: `Title`,
             value: s2gm.lobbyTitle,
@@ -1666,7 +1685,7 @@ function embedGameLobby(s2gm: S2GameLobby, cfg?: Partial<LobbyEmbedOptions>): Me
     if (s2gm.joinHistory?.length && (cfg.showLeavers || s2gm.status !== GameLobbyStatus.Started)) {
         let leftPlayers = s2gm.getLeavers();
         if (!cfg.showLeavers) {
-            leftPlayers = leftPlayers.filter(x => (Date.now() - x.leftAt.getTime()) <= 40000);
+            leftPlayers = leftPlayers.filter(x => (Date.now() - x.leftAt.getTime()) <= 35000);
         }
         if (leftPlayers.length) {
             const ps: string[] = [];

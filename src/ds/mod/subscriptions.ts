@@ -90,6 +90,7 @@ abstract class AbstractSubscriptionCommand extends GeneralCommand {
 class SubscriptionNewCommand extends AbstractSubscriptionCommand {
     constructor(client: DsBot, info: ExtendedCommandInfo) {
         info = Object.assign(<ExtendedCommandInfo>{
+            staffOnly: true,
             name: 'sub.new',
             description: 'Create new subscription for game lobby.',
             details: 'https://i.imgur.com/yVjsHOF.png',
@@ -132,9 +133,6 @@ class SubscriptionNewCommand extends AbstractSubscriptionCommand {
                 },
             ],
         }, info);
-        if (info.dmOnly) {
-            info.args = info.args.filter(x => x.key !== 'targetChannel');
-        }
         super(client, info);
     }
 
@@ -201,19 +199,6 @@ class SubscriptionNewCommand extends AbstractSubscriptionCommand {
             From now on you'll be reported about game lobbies which match the configuration.
             To customize its parameters use \`.sub.config ${sub.id}\`.
         `);
-    }
-}
-
-class SubscriptionNewDmCommand extends SubscriptionNewCommand {
-    constructor(client: DsBot) {
-        const info: ExtendedCommandInfo = {
-            name: 'sub.new.dm',
-            guildOnly: false,
-            dmOnly: true,
-            staffOnly: true,
-        };
-        super(client, info);
-        this.description += ' (via DM)';
     }
 }
 
@@ -649,8 +634,7 @@ export class SubscriptionsTask extends BotTask {
         ]);
 
         this.client.registry.registerCommands([
-            // SubscriptionNewCommand,
-            // SubscriptionNewDmCommand,
+            SubscriptionNewCommand,
             SubscriptionConfigCommand,
             SubscriptionDeleteCommand,
             SubscriptionDetailsCommand,
