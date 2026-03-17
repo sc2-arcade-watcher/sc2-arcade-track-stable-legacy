@@ -124,6 +124,23 @@ export class S2Profile implements BareS2Profile {
         return `${this.regionId}-S2-${this.realmId}-${this.profileId.toString().padEnd(8, ' ')} ${this.name}`;
     }
 
+    get gamelink(): string {
+        if (!this.profileGameId) return '';
+        // swap endianess
+        const a = BigInt(this.profileGameId).toString(16).padStart(16, '0');
+        const b = [
+            a.substr(0, 2),
+            a.substr(2, 2),
+            a.substr(4, 2),
+            a.substr(6, 2),
+            a.substr(8, 2),
+            a.substr(10, 2),
+            a.substr(12, 2),
+            a.substr(14, 2)
+        ].reverse().join('');
+        return `battlenet://starcraft/profile/${this.regionId}/${BigInt(`0x${b}`)}`;
+    }
+
     static create(params: PlayerProfileParams) {
         const prof = new S2Profile();
 

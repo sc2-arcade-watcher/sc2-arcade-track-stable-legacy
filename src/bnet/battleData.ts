@@ -605,8 +605,10 @@ export class BattleDataUpdater implements IAbortHandler {
             }, this.conn);
             if (s2profile.avatar !== bCurrAvatar) {
                 s2profile.avatar = bCurrAvatar;
+                logger.info(`Updating profile ${s2profile.fullnameWithHandle} avatar to ${bCurrAvatar} on account ${bnAccount.nameWithId}`);
                 await this.conn.getRepository(S2Profile).update(s2profile.id, {
                     avatar: bCurrAvatar,
+                    battleTag: bnAccount.battleTag,
                 });
             }
             return s2profile;
