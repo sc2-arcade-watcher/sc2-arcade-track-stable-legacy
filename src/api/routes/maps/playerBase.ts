@@ -138,6 +138,7 @@ export default fp(async (server, opts) => {
                 'profile.profileId',
                 'profile.name',
                 'profile.discriminator',
+                'profile.battleTag',
                 'profile.avatar',
             ])
             .andWhere('statPlayer.regionId = :regionId AND statPlayer.mapId = :mapId', {
