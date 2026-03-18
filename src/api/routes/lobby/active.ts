@@ -66,7 +66,7 @@ export default fp(async (server, opts) => {
     }, async (request, reply) => {
         let isRequestPermitted = true;
         if (
-            request.params.includeSlotsJoinInfo !== false ||
+            // request.params.includeSlotsJoinInfo !== false ||
             request.params.includeJoinHistory !== false ||
             request.params.recentlyClosedThreshold !== 0
         ) {
