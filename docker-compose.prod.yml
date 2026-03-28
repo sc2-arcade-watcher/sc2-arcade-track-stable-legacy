@@ -24,21 +24,13 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx00.rule=Host(`static.sc2arcade.com`) && (PathPrefix(`/dimg/`) || PathPrefix(`/media/`))"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx00.entrypoints=websecure"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx00.tls=true"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx00.tls.certresolver=cf-dns"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx00.tls.domains[0].main=sc2arcade.com"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx00.tls.domains[0].sans=*.sc2arcade.com"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx00.middlewares=real-ip-cf@file"
-      # ===
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx01.rule=Host(`app-v1-sc2arcade.env.talv.space`) && (PathPrefix(`/dimg/`) || PathPrefix(`/media/`))"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx01.entrypoints=websecure"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx01.tls=true"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx01.tls.certresolver=cf-dns"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx01.tls.domains[0].main=env.talv.space"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx01.tls.domains[0].sans=*.env.talv.space"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx01.middlewares=talv-auth@docker"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.rule=Host(`sc2arcade.com`) && (PathPrefix(`/media/`))"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.entrypoints=websecure"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.certresolver=cf-dns"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.domains[0].main=sc2arcade.com"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.tls.domains[0].sans=*.sc2arcade.com"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-nginx.middlewares=real-ip-cf@file"
 
   prepare: {}
 
@@ -71,7 +63,7 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=${NET_WEBPROXY_NAME:?}"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.rule=Host(`sc2arcade.com`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.rule=Host(`sc2arcade.com`) && (PathPrefix(`/api`) || PathPrefix(`/dimg`))"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.entrypoints=websecure"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.tls=true"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.tls.certresolver=cf-dns"
@@ -80,22 +72,6 @@ services:
       - "traefik.http.middlewares.${COMPOSE_PROJECT_NAME:??}-md-strippath.stripprefix.forceslash=false"
       - "traefik.http.middlewares.${COMPOSE_PROJECT_NAME:??}-md-strippath.stripprefix.prefixes=/api"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-subapi.middlewares=${COMPOSE_PROJECT_NAME:??}-md-strippath@docker,sc2arcade-api-set@file"
-      # static standalone
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static00.rule=Host(`static.sc2arcade.com`) && (PathPrefix(`/dimg/`))"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static00.entrypoints=websecure"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static00.tls=true"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static00.tls.certresolver=cf-dns"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static00.tls.domains[0].main=sc2arcade.com"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static00.tls.domains[0].sans=*.sc2arcade.com"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static00.middlewares=sc2arcade-api-set@file"
-      # ===
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static01.rule=Host(`app-v1-sc2arcade.env.talv.space`) && (PathPrefix(`/api/`) || PathPrefix(`/dimg/`))"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static01.entrypoints=websecure"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static01.tls=true"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static01.tls.certresolver=cf-dns"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static01.tls.domains[0].main=env.talv.space"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static01.tls.domains[0].sans=*.env.talv.space"
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:??}-static01.middlewares=${COMPOSE_PROJECT_NAME:??}-md-strippath@docker,talv-auth@docker"
     stop_grace_period: 20s
 
   drec:

@@ -66,9 +66,8 @@ export default fp(async (server, opts) => {
     }, async (request, reply) => {
         let isRequestPermitted = true;
         if (
-            // request.params.includeSlotsJoinInfo !== false ||
-            request.params.includeJoinHistory !== false ||
-            request.params.recentlyClosedThreshold !== 0
+            request.params.includeJoinHistory === true ||
+            request.params.recentlyClosedThreshold > 0
         ) {
             isRequestPermitted = await server.accessManager.isAuthorized({
                 userAccount: request.userAccount,
