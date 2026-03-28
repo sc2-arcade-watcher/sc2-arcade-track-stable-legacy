@@ -25,7 +25,7 @@ export class DsBot extends CommandoClient {
         options = Object.assign<CommandoClientOptions, CommandoClientOptions>({
             // commando
             owner: process.env.DS_BOT_OWNER,
-            commandPrefix: 'aw;',
+            commandPrefix: '.',
             // commandEditableDuration: 300,
             nonCommandEditable: false,
 
@@ -189,10 +189,6 @@ export class DsBot extends CommandoClient {
 
     isStaff(user: UserResolvable, includeOwner = true) {
         return this.staffMembers.findIndex(x => x.id === this.users.resolveID(user)) !== -1 || this.isOwner(user);
-    }
-
-    async fetchStaffMembers() {
-        return Promise.all(this.staffMembers.map(x => this.users.fetch(x.id, true)));
     }
 }
 

@@ -76,7 +76,6 @@ export class HelpCommand extends GeneralCommand {
                 }
             }
             else {
-                const staffMembersList = (await this.client.fetchStaffMembers()).map(x => `<@${x.id}> \`${x.tag}\``);
                 messages.push(...(await msg.direct(stripIndents`
                     **LEGACY TEXT COMMANDS REQUIRE USE OF THE REPLY FEATURE IN ORDER TO BE CORRECTLY "UNDERSTOOD" BY THE BOT**
 
