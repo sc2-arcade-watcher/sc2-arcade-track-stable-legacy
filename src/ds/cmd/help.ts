@@ -16,7 +16,6 @@ export type HelpArgs = {
 export class HelpCommand extends GeneralCommand {
     constructor(client: DsBot) {
         super(client, {
-            staffOnly: true,
             name: 'help',
             group: 'util',
             description: 'Displays a list of available commands, or detailed information for a specified command.',
@@ -79,7 +78,7 @@ export class HelpCommand extends GeneralCommand {
             else {
                 const staffMembersList = (await this.client.fetchStaffMembers()).map(x => `<@${x.id}> \`${x.tag}\``);
                 messages.push(...(await msg.direct(stripIndents`
-                    **${'Read the guide to get introduced'.toUpperCase()}: __<https://sc2arcade.com/info/discord-bot>__**
+                    **LEGACY TEXT COMMANDS REQUIRE USE OF THE REPLY FEATURE IN ORDER TO BE CORRECTLY "UNDERSTOOD" BY THE BOT**
 
                     ${groups.map(grp => stripIndents`
                         — ${groupEmojis[grp.id as keyof typeof groupEmojis] ?? '➤'}  __${grp.name.toUpperCase()}__\n
@@ -87,11 +86,6 @@ export class HelpCommand extends GeneralCommand {
                     `).join('\n\n')}
 
                     > Notice: You can use ${this.usage('<command>', null, null)} to view detailed information about a specific command. For instance \`.help sub.new\`.
-
-                    — \u{1F5F3}\u{FE0F} __SUPPORT__\n
-                    If you need further help with setting up the bot, you can reach us over at:
-                    \`SC2Mapster\` server \`#arcade-watcher\` channel. Invitation link: <https://discord.gg/VxAJYjF>.
-                    Support staff: ${staffMembersList.join(' | ')}
                 `, { split: true, disableMentions: 'everyone' })));
                 // \u{1F4E9}
             }

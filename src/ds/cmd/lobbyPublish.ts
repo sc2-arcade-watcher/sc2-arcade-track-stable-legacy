@@ -148,7 +148,6 @@ function parseQuery(query: string): LobbyQueryParams | string {
 export class LobbyPublishCommand extends GeneralCommand {
     constructor(client: DsBot) {
         super(client, {
-            staffOnly: true,
             name: 'lobby',
             description: 'Post information about the currently open lobby that matches your username or Battle.net link of the map (if provided).',
             details: 'https://i.imgur.com/Alwc77z.png',

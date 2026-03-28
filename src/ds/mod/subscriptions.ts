@@ -90,7 +90,6 @@ abstract class AbstractSubscriptionCommand extends GeneralCommand {
 class SubscriptionNewCommand extends AbstractSubscriptionCommand {
     constructor(client: DsBot, info: ExtendedCommandInfo) {
         info = Object.assign(<ExtendedCommandInfo>{
-            staffOnly: true,
             name: 'sub.new',
             description: 'Create new subscription for game lobby.',
             details: 'https://i.imgur.com/yVjsHOF.png',
@@ -205,7 +204,6 @@ class SubscriptionNewCommand extends AbstractSubscriptionCommand {
 class SubscriptionConfigCommand extends AbstractSubscriptionCommand {
     constructor(client: DsBot) {
         super(client, {
-            staffOnly: true,
             name: 'sub.config',
             description: 'Configure existing subscription.',
             group: 'subscription',
@@ -312,7 +310,6 @@ class SubscriptionConfigCommand extends AbstractSubscriptionCommand {
 class SubscriptionDeleteCommand extends AbstractSubscriptionCommand {
     constructor(client: DsBot) {
         super(client, {
-            staffOnly: true,
             name: 'sub.delete',
             aliases: ['sub.del'],
             description: 'Remove existing subscription.',
@@ -338,7 +335,6 @@ class SubscriptionDeleteCommand extends AbstractSubscriptionCommand {
 class SubscriptionDetailsCommand extends AbstractSubscriptionCommand {
     constructor(client: DsBot) {
         super(client, {
-            staffOnly: true,
             name: 'sub.details',
             description: 'Shows details about subscription with a given ID',
             group: 'subscription',
@@ -409,7 +405,6 @@ class SubscriptionDetailsCommand extends AbstractSubscriptionCommand {
 class SubscriptionListCommand extends AbstractSubscriptionCommand {
     constructor(client: DsBot) {
         super(client, {
-            staffOnly: true,
             name: 'sub.list',
             description: 'List your existing subscriptions.',
             details: `Notice: If your subscriptions disappear shortly after initial setup, it likely means bot doesn't have the permissions to send messages in the specified channel.`,
@@ -451,7 +446,6 @@ class SubscriptionListCommand extends AbstractSubscriptionCommand {
 class SubscriptionStatusCommand extends AbstractSubscriptionCommand {
     constructor(client: DsBot) {
         super(client, {
-            staffOnly: true,
             name: 'sub.status',
             description: 'Display status',
             group: 'subscription',
@@ -582,7 +576,6 @@ class SubscriptionStatusCommand extends AbstractSubscriptionCommand {
 class SubscriptionReloadCommand extends AbstractSubscriptionCommand {
     constructor(client: DsBot) {
         super(client, {
-            staffOnly: true,
             name: 'sub.reload',
             group: 'admin',
             description: 'Reload subscriptions list from database',
@@ -598,7 +591,6 @@ class SubscriptionReloadCommand extends AbstractSubscriptionCommand {
 class SubscriptionRestoreCommand extends AbstractSubscriptionCommand {
     constructor(client: DsBot) {
         super(client, {
-            staffOnly: true,
             name: 'sub.restore',
             group: 'admin',
             description: 'Restore deleted subscription',
