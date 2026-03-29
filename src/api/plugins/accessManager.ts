@@ -157,8 +157,8 @@ class AccessManager implements IAccessManager {
             if (
                 userAccount &&
                 (
-                    this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.Moderator }) ||
-                    this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })
+                    await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.Moderator }) ||
+                    await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })
                 )
             ) {
                 results.push(true);
@@ -204,8 +204,8 @@ class AccessManager implements IAccessManager {
         // allow access if requesting user is privileged regardless of privacy settings
         if (
             userAccount && (
-                this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.Moderator }) ||
-                this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })
+                await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.Moderator }) ||
+                await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })
             )
         ) {
             return true;

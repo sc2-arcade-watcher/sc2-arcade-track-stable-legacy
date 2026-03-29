@@ -111,13 +111,13 @@ export default fp(async (server, opts) => {
             'lobby.hostName',
         ]);
 
-        if (server.accessManager.isAuthorized({ userAccount: request.userAccount, kind: AccountPrivileges.Overseer })) {
-            qb.addSelect([
-                'lobby.slotsUpdatedAt',
-                'lobby.slotsHumansTaken',
-                'lobby.slotsHumansTotal',
-                'lobby.snapshotUpdatedAt',
-            ]);
+        qb.addSelect([
+            'lobby.slotsUpdatedAt',
+            'lobby.slotsHumansTaken',
+            'lobby.slotsHumansTotal',
+            'lobby.snapshotUpdatedAt',
+        ]);
+        if (await server.accessManager.isAuthorized({ userAccount: request.userAccount, kind: AccountPrivileges.Overseer })) {
         }
 
         const result = await qb.getOne();
