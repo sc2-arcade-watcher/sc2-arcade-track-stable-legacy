@@ -1,10 +1,15 @@
 import { createHash } from 'crypto';
 import * as orm from 'typeorm';
-import { PermissionResolvable, Message, Util as DiscordUtil } from 'discord.js';
-import { CommandoClient, Command, CommandInfo, CommandoMessage, FriendlyError, ArgumentCollector } from 'discord.js-commando';
+import { ChatInputCommandInteraction, SlashCommandBuilder } from 'discord.js';
+import type { SlashCommandOptionsOnlyBuilder, SlashCommandSubcommandsOnlyBuilder } from 'discord.js';
+
+export type SlashCommandData =
+    | SlashCommandBuilder
+    | SlashCommandOptionsOnlyBuilder
+    | SlashCommandSubcommandsOnlyBuilder;
 import { DsBot } from '../bin/dsbot';
 import { logger } from '../logger';
-import { sleep, sleepUnless } from '../helpers';
+import { sleepUnless } from '../helpers';
 import { stripIndents } from 'common-tags';
 
 export enum DiscordClientStatus {
@@ -71,36 +76,12 @@ export enum DiscordErrorCode {
     ResourceOverloaded                            = 130000,
 }
 
-export type ExtendedCommandInfo = Partial<CommandInfo> & {
-    name: string;
-    deleteOnUserCommandDelete?: boolean;
-    dmOnly?: boolean;
-    userPermissions?: PermissionResolvable[];
-    staffOnly?: boolean;
-};
 
-export abstract class GeneralCommand extends Command {
+export abstract class SlashCommand {
     public readonly client: DsBot;
-    public readonly info: ExtendedCommandInfo;
 
-    constructor(client: DsBot, info: ExtendedCommandInfo) {
-        const tmpInfo = Object.assign(<ExtendedCommandInfo>{
-            group: 'util',
-            memberName: info.name,
-            description: '',
-            dmOnly: false,
-            deleteOnUserCommandDelete: false,
-            staffOnly: false,
-        }, info);
-        if (tmpInfo.args) {
-            for (const arg of tmpInfo.args) {
-                if (arg.wait === void 0) {
-                    arg.wait = 60;
-                }
-            }
-        }
-        super(client, tmpInfo as CommandInfo);
-        this.info = tmpInfo;
+    constructor(client: DsBot) {
+        this.client = client;
     }
 
     protected get conn() {
@@ -111,46 +92,32 @@ export abstract class GeneralCommand extends Command {
         return this.client.tasks;
     }
 
-    isUsable(msg?: Message) {
-        if (msg && this.info.dmOnly && msg.channel.type !== 'dm') {
-            return false;
-        }
-        return super.isUsable(msg);
-    }
+    abstract buildCommand(): SlashCommandData;
+    abstract execute(interaction: ChatInputCommandInteraction): Promise<void>;
 
-    hasPermission(message: CommandoMessage, ownerOverride?: boolean): boolean | string {
-        if (this.client.isStaff(message.author, false)) {
-            if (this.ownerOnly) {
-                return false;
-            }
-            return true;
-        }
-        else if (this.info.staffOnly) {
-            return this.client.isStaff(message.author, false) || this.client.isOwner(message.author);
-        }
-        return super.hasPermission(message, ownerOverride);
-    }
-
-    async run(msg: CommandoMessage, args: object | string | string[], fromPattern: boolean): Promise<Message | Message[]> {
-        if (this.info.dmOnly && msg.channel.type !== 'dm') {
-            throw new FriendlyError(`Given command \`${this.name}\` is meant to be used only in a DM channel.`);
-        }
-
+    async run(interaction: ChatInputCommandInteraction): Promise<void> {
         try {
-            return await this.exec(msg, args, fromPattern);
+            await this.execute(interaction);
         }
         catch (err) {
             const reportId = createHash('sha1').update(JSON.stringify([(err as Error)?.name, (err as Error)?.message, Date.now()])).digest('hex');
-            logger.error(`Failed to execute command. Report #${reportId}`, err, msg, args);
+            logger.error(`Failed to execute command. Report #${reportId}`, err);
 
-            return msg.reply(stripIndents`
+            const errorMsg = stripIndents`
                 An error occurred while running the command.
-                Report ID: \`${reportId}\` (please include it, when reporting issue).
-            `);
+                Report ID: \`${reportId}\` (please include it when reporting an issue).
+            `;
+            try {
+                if (interaction.deferred || interaction.replied) {
+                    await interaction.editReply(errorMsg);
+                }
+                else {
+                    await interaction.reply({ content: errorMsg, ephemeral: true });
+                }
+            }
+            catch {}
         }
     }
-
-    public abstract exec(message: CommandoMessage, args: object | string | string[], fromPattern: boolean): Promise<Message | Message[]>;
 }
 
 export abstract class BotTask {
@@ -164,18 +131,12 @@ export abstract class BotTask {
     protected async waitUntilReady() {
         if (this.client.doShutdown) return false;
 
-        let prevStatus: DiscordClientStatus | null = null;
-        while (this.client.ws.status !== DiscordClientStatus.Ready) {
-            if (prevStatus !== this.client.ws.status) {
-                logger.warn(`Task "${this.constructor.name}" cannot proceed, status: ${DiscordClientStatus[this.client.ws.status]}`);
-                prevStatus = this.client.ws.status;
+        if (!this.client.isReady()) {
+            logger.warn(`Task "${this.constructor.name}" cannot proceed, waiting for client to be ready`);
+            while (!this.client.isReady()) {
+                await sleepUnless(500, () => !this.client.doShutdown);
+                if (this.client.doShutdown) return false;
             }
-            await sleepUnless(500, () => !this.client.doShutdown);
-            if (this.client.doShutdown) {
-                return false;
-            }
-        }
-        if (prevStatus !== null) {
             logger.info(`Task "${this.constructor.name}" resumed.`);
         }
 
@@ -187,7 +148,6 @@ export abstract class BotTask {
 }
 
 export function formatObjectAsMessage(inp: {[k: string]: any}, escape: boolean = true) {
-    const longestKey = Math.max(...Object.keys(inp).map(x => x.length));
     const out: string[] = [];
     for (const [key, val] of Object.entries(inp)) {
         let x: string = 'None';
@@ -199,7 +159,6 @@ export function formatObjectAsMessage(inp: {[k: string]: any}, escape: boolean =
         else {
             x = String(val);
         }
-        // out.push(`${key.padStart(longestKey)} = ${x}`);
         if (escape) {
             out.push(`${key} = \`${x}\``);
         }

@@ -1,18 +1,19 @@
 import * as orm from 'typeorm';
 import { sleep, setupProcessTerminator } from '../helpers';
 import { setupFileLogger, logger } from '../logger';
-import { CommandoClient, CommandoClientOptions, FriendlyError } from 'discord.js-commando';
-import { BotTask } from '../ds/dscommon';
+import {
+    Client, ClientOptions, GatewayIntentBits, Partials,
+    ChatInputCommandInteraction, REST, Routes, UserResolvable,
+} from 'discord.js';
+import { SlashCommand } from '../ds/dscommon';
 import { LobbyReporterTask } from '../ds/mod/lobbyReporter';
 import { StatusTask } from '../ds/mod/status';
-import { DMChannel, Intents, UserResolvable, HTTPError } from 'discord.js';
 import { SubscriptionsTask } from '../ds/mod/subscriptions';
-import { LobbyPublishCommand } from '../ds/cmd/lobbyPublish';
-import { HelpCommand } from '../ds/cmd/help';
-import { GuildsOverviewCommand } from '../ds/cmd/admin';
-import { oneLine } from 'common-tags';
+import { LobbySlashCommand } from '../ds/cmd/lobbyPublish';
+import { HelpSlashCommand } from '../ds/cmd/help';
+import { AdminSlashCommand } from '../ds/cmd/admin';
 
-export class DsBot extends CommandoClient {
+export class DsBot extends Client {
     conn: orm.Connection;
     tasks: {
         lreporter: LobbyReporterTask;
@@ -20,44 +21,18 @@ export class DsBot extends CommandoClient {
         status?: StatusTask;
     };
     doShutdown: boolean;
+    readonly commands = new Map<string, SlashCommand>();
 
-    constructor(options?: CommandoClientOptions) {
-        options = Object.assign<CommandoClientOptions, CommandoClientOptions>({
-            // commando
-            owner: process.env.DS_BOT_OWNER,
-            commandPrefix: '.',
-            // commandEditableDuration: 300,
-            nonCommandEditable: false,
-
-            // discord.js
-            messageCacheMaxSize: 50,
-            messageCacheLifetime: 60 * 10,
-            messageSweepInterval: 300,
-            messageEditHistoryMaxSize: 0,
-            disableMentions: 'everyone',
-            retryLimit: 10, // keep hammering Dicord's API, at least 10 times before giving up on specific request
-
-            ws: {
-                intents: [
-                    'GUILDS',
-                    // 'GUILD_MEMBERS',
-                    // 'GUILD_BANS',
-                    // 'GUILD_EMOJIS',
-                    // 'GUILD_INTEGRATIONS',
-                    // 'GUILD_WEBHOOKS',
-                    // 'GUILD_INVITES',
-                    // 'GUILD_VOICE_STATES',
-                    // 'GUILD_PRESENCES',
-                    'GUILD_MESSAGES',
-                    // 'GUILD_MESSAGE_REACTIONS',
-                    // 'GUILD_MESSAGE_TYPING',
-                    'DIRECT_MESSAGES',
-                    // 'DIRECT_MESSAGE_REACTIONS',
-                    // 'DIRECT_MESSAGE_TYPING',
-                ],
-            }
-        }, options);
-        super(options);
+    constructor(options?: Partial<ClientOptions>) {
+        super(Object.assign<ClientOptions, Partial<ClientOptions>>({
+            intents: [
+                GatewayIntentBits.Guilds,
+                GatewayIntentBits.GuildMessages,
+                GatewayIntentBits.DirectMessages,
+            ],
+            partials: [Partials.Channel],
+            allowedMentions: { parse: ['users', 'roles'] },
+        }, options ?? {}));
         this.doShutdown = false;
 
         this.on('error', (e) => logger.error(e.message, e));
@@ -65,57 +40,43 @@ export class DsBot extends CommandoClient {
         this.on('debug', (s) => logger.debug(s));
         this.on('ready', () => {
             logger.info(`Logged in as ${this.user.tag} (${this.user.id}) guilds: ${this.guilds.cache.size} channels: ${this.channels.cache.size}`);
-            for (const guild of this.guilds.cache.array().sort((a, b) => a.joinedTimestamp - b.joinedTimestamp).values()) {
+            for (const guild of [...this.guilds.cache.values()].sort((a, b) => a.joinedTimestamp - b.joinedTimestamp)) {
                 logger.info(`Connected with guild "${guild.name}" (${guild.id}) members: ${guild.memberCount} createdAt: ${guild.createdAt} channels: ${guild.channels.cache.size}`);
             }
         });
-        this.on('disconnect', () => logger.warn('Disconnected!'));
+        this.on('shardDisconnect', () => logger.warn('Disconnected!'));
         this.on('shardReconnecting', (id) => logger.warn(`Shard reconnecting ${id} ..`));
         this.on('shardError', (err, id) => logger.warn(`Shard error ${id} ..`, err));
         this.on('shardReady', (id: number, unavailableGuilds?: Set<string>) => {
-            logger.info(`Shard ready ${id} , unavailable guilds: ${unavailableGuilds?.size ?? 0}`, unavailableGuilds);
+            logger.info(`Shard ready ${id}, unavailable guilds: ${unavailableGuilds?.size ?? 0}`, unavailableGuilds);
         });
         this.on('rateLimit', (d) => logger.warn('ratelimit', d));
 
-        this.on('commandRun', (cmd, p, msg, args) => {
-            logger.info(`Command run ${cmd.memberName} by ${msg.author.tag} (${msg.author.id})`, msg.content, args);
-        });
-        this.on('commandError', (cmd, err, cmsg, args, pattern) => {
-            if (err instanceof FriendlyError) {
-                logger.warn(`Error in command ${cmd.groupID}:${cmd.memberName}`, err);
+        this.on('interactionCreate', async (interaction) => {
+            if (!interaction.isChatInputCommand()) return;
+            logger.info(`Command run: ${interaction.commandName} by ${interaction.user.tag} (${interaction.user.id})`);
+            const command = this.commands.get(interaction.commandName);
+            if (!command) {
+                await (interaction as ChatInputCommandInteraction).reply({ content: 'Unknown command.', ephemeral: true });
+                return;
             }
-            else {
-                logger.error(`Error in command ${cmd.groupID}:${cmd.memberName}`, err);
-            }
-        });
-
-        this.on('message', (msg) => {
-            if (msg.channel instanceof DMChannel && msg.author.id !== this.user.id) {
-                logger.debug(`Received DM from ${msg.author.tag} (${msg.author.id})`, msg.content);
-            }
+            await command.run(interaction as ChatInputCommandInteraction);
         });
 
         this.on('guildCreate', (guild) => logger.info(`joined guild ${guild.name} (${guild.id})`));
         this.on('guildDelete', (guild) => logger.info(`left guild ${guild.name} (${guild.id})`));
         this.on('guildUnavailable', (guild) => logger.info(`guild unavailable ${guild.name} (${guild.id})`));
+    }
 
-        this.registry.registerDefaultTypes();
-        this.registry.registerGroups([
-            ['subscription', 'Subscription'],
-            ['util', 'Utility'],
-            ['admin', 'Admin'],
-        ]);
-        this.registry.registerDefaultCommands({
-            help: false,
-            prefix: false,
-            ping: false,
-            eval: false,
-            commandState: false,
-            unknownCommand: false,
-        });
-        this.registry.registerCommand(HelpCommand);
-        this.registry.registerCommand(LobbyPublishCommand);
-        this.registry.registerCommand(GuildsOverviewCommand);
+    registerCommand(cmd: SlashCommand) {
+        this.commands.set((cmd.buildCommand() as any).name, cmd);
+    }
+
+    async deployCommands() {
+        const rest = new REST().setToken(process.env.DS_BOT_TOKEN);
+        const commandData = [...this.commands.values()].map(cmd => cmd.buildCommand().toJSON());
+        await rest.put(Routes.applicationCommands(this.user!.id), { body: commandData });
+        logger.info(`Deployed ${commandData.length} application slash commands`);
     }
 
     async prepare() {
@@ -135,6 +96,11 @@ export class DsBot extends CommandoClient {
             await v.load();
             logger.verbose(`${v.constructor.name} has loaded!`);
         }));
+
+        // Register commands after tasks have loaded (subscriptions task registers its commands)
+        this.registerCommand(new HelpSlashCommand(this));
+        this.registerCommand(new LobbySlashCommand(this));
+        this.registerCommand(new AdminSlashCommand(this));
 
         logger.verbose('All tasks loaded!');
     }
@@ -187,8 +153,12 @@ export class DsBot extends CommandoClient {
         });
     }
 
+    isOwner(user: UserResolvable) {
+        return this.users.resolveId(user) === process.env.DS_BOT_OWNER;
+    }
+
     isStaff(user: UserResolvable, includeOwner = true) {
-        return this.staffMembers.findIndex(x => x.id === this.users.resolveID(user)) !== -1 || this.isOwner(user);
+        return this.staffMembers.findIndex(x => x.id === this.users.resolveId(user)) !== -1 || (includeOwner && this.isOwner(user));
     }
 }
 
@@ -210,4 +180,5 @@ export class DsBot extends CommandoClient {
     logger.verbose(`Logging in..`);
     await bot.login(process.env.DS_BOT_TOKEN);
     await bot.install();
+    await bot.deployCommands();
 })();

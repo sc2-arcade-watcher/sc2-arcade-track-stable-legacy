@@ -1,8 +1,7 @@
+import { ChatInputCommandInteraction, Message, SlashCommandBuilder } from 'discord.js';
+import { SlashCommand } from '../dscommon';
 import { DsBot } from '../../bin/dsbot';
-import { GeneralCommand } from '../dscommon';
-import { CommandoMessage } from 'discord.js-commando';
 import { S2GameLobbyRepository } from '../../repository/S2GameLobbyRepository';
-import { TextChannel, Message } from 'discord.js';
 import { GameLobbyStatus } from '../../common';
 import { stripIndents } from 'common-tags';
 import { sleep } from '../../helpers';
@@ -76,117 +75,44 @@ function parseQuery(query: string): LobbyQueryParams | string {
     else {
         return 'Player name must be in the format `Username` or `Username#1234`.';
     }
-
-    //
-
-    const matches = query.trim().match(/^\s*(\w+)\s+(.*)$/);
-    if (!matches) {
-        return 'Invalid query';
-    }
-
-    const [methodName, methodParam] = [matches[1].toLowerCase(), matches[2]];
-    if (!methodParam.length) {
-        return `Please specify the argument for a choosen query method`;
-    }
-
-    switch (methodName) {
-        case 'handle': {
-            const m = methodParam.match(/^(\d+)\/(\d+)\/(\d+)$/i);
-            if (!m) return `Lobby handle must be in the format of \`{regionId}/{bucketId}/{recordId}\``;
-            return {
-                method: LobbyQueryMethod.LobbyHandle,
-                lobbyHandle: {
-                    regionId: Number(m[1]) | 0,
-                    bucketId: Number(m[2]) | 0,
-                    recordId: Number(m[3]) | 0,
-                },
-            };
-        }
-
-        case 'mod': {
-            return {
-                method: LobbyQueryMethod.MapName,
-                mapName: methodParam,
-            };
-        }
-
-        case 'mod': {
-            return {
-                method: LobbyQueryMethod.ModName,
-                modName: methodParam,
-            };
-        }
-
-        case 'player': {
-            const m = methodParam.split('#').filter(x => x.length).map(x => x.trim());
-            if (m.length === 1) {
-                return {
-                    method: LobbyQueryMethod.PlayerName,
-                    playerName: m[0],
-                };
-            }
-            else if (m.length === 2) {
-                return {
-                    method: LobbyQueryMethod.PlayerBattletag,
-                    playerBattletag: {
-                        name: m[0],
-                        discriminator: Number(m[1]) | 0,
-                    },
-                };
-            }
-            else {
-                return 'Player name must be in the format `Username` or `Username#1234`.';
-            }
-        }
-
-        default: {
-            return `Unknown query method`;
-        }
-    }
 }
 
-export class LobbyPublishCommand extends GeneralCommand {
+export class LobbySlashCommand extends SlashCommand {
     constructor(client: DsBot) {
-        super(client, {
-            name: 'lobby',
-            description: 'Post information about the currently open lobby that matches your username or Battle.net link of the map (if provided).',
-            details: 'https://i.imgur.com/Alwc77z.png',
-            guildOnly: true,
-            argsType: 'single',
-            throttling: {
-                usages: 4,
-                duration: 60,
-            },
-            examples: [
-                '`.lobby battlenet:://starcraft/map/2/202155`',
-                '`.lobby MyUsername`',
-                '`.lobby ||||||||||||#1234`',
-            ],
-        });
+        super(client);
     }
 
-    public async exec(msg: CommandoMessage, args: string) {
+    buildCommand() {
+        return new SlashCommandBuilder()
+            .setName('lobby')
+            .setDescription('Post info about an open lobby matching your username or a Battle.net map link.')
+            .setDMPermission(false)
+            .addStringOption(opt => opt
+                .setName('query')
+                .setDescription('Player name, BattleTag (Name#1234), or battlenet:// map link')
+                .setRequired(false)
+            );
+    }
+
+    async execute(interaction: ChatInputCommandInteraction) {
+        const queryStr = interaction.options.getString('query');
+
         let qparams: LobbyQueryParams;
-        if (args.length) {
-            const tmp = parseQuery(args);
-            if (typeof qparams === 'string') {
-                return msg.reply(qparams);
+        if (queryStr?.length) {
+            const tmp = parseQuery(queryStr);
+            if (typeof tmp === 'string') {
+                await interaction.reply({ content: tmp, ephemeral: true });
+                return;
             }
-            else {
-                qparams = tmp as LobbyQueryParams;
-            }
+            qparams = tmp;
         }
         else {
+            const username = interaction.user.username;
+            const nickname = interaction.inGuild() ? (interaction.member as any)?.nickname : null;
             qparams = {
                 method: LobbyQueryMethod.PlayerName,
-                playerName: msg.author.username,
+                playerName: nickname && nickname !== username ? [username, nickname] : username,
             };
-            if (msg.author.username !== msg.member.nickname) {
-                qparams.playerName = [
-                    msg.author.username,
-                    msg.member.nickname,
-                ];
-            }
         }
 
         let criteriaText = '?';
@@ -223,12 +149,12 @@ export class LobbyPublishCommand extends GeneralCommand {
             }
         }
 
-        const tmpMessage = await msg.channel.send(stripIndents`
+        await interaction.deferReply();
+        await interaction.editReply(stripIndents`
             Looking for lobby which matches following criteria:
             > ${criteriaText}
-            Hold on.. if the lobby was just made public, it might take few seconds before it'll appear.`,
-            { disableMentions: 'all', reply: msg.author }
-        ) as Message;
+            Hold on.. if the lobby was just made public, it might take a few seconds before it appears.
+        `);
 
         let qb = this.conn.getCustomRepository(S2GameLobbyRepository)
             .createQueryBuilder('lobby')
@@ -259,17 +185,13 @@ export class LobbyPublishCommand extends GeneralCommand {
 
             case LobbyQueryMethod.MapName: {
                 qb.innerJoinAndMapOne('lobby.map', S2Map, 'map', 'map.regionId = lobby.regionId AND map.bnetId = lobby.mapBnetId');
-                qb.andWhere('map.name = :name', {
-                    name: qparams.mapName,
-                });
+                qb.andWhere('map.name = :name', { name: qparams.mapName });
                 break;
             }
 
             case LobbyQueryMethod.ModName: {
                 qb.innerJoinAndMapOne('lobby.extMod', S2Map, 'extMod', 'extMod.regionId = lobby.regionId AND extMod.bnetId = lobby.extModBnetId');
-                qb.andWhere('extMod.name = :name', {
-                    name: qparams.mapName,
-                });
+                qb.andWhere('extMod.name = :name', { name: qparams.modName });
                 break;
             }
 
@@ -296,19 +218,17 @@ export class LobbyPublishCommand extends GeneralCommand {
         for (let i = 0; i < 10; i++) {
             results = await qb.getMany();
             if (results.length) {
-                await this.tasks.lreporter.bindMessageWithLobby(tmpMessage, results[0].id);
-                return [] as Message[];
+                const msg = await interaction.fetchReply() as Message;
+                await this.tasks.lreporter.bindMessageWithLobby(msg, results[0].id);
+                return;
             }
             await sleep(1000);
         }
 
-        return tmpMessage.edit(stripIndents`
+        await interaction.editReply(stripIndents`
             Couldn't find a public game lobby which meets requested criteria:
             > ${criteriaText}
-            Try again?`
-        , {
-            // @ts-expect-error: it's handled correctly, but not covered by TS typings
-            reply: msg.author,
-        });
+            Try again?
+        `);
     }
 }
