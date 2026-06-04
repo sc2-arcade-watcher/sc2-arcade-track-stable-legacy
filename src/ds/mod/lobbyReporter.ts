@@ -4,7 +4,7 @@ import type { RunFunction } from 'p-queue/dist/queue';
 import lowerBound from 'p-queue/dist/lower-bound';
 import type lruFactory from 'tiny-lru';
 const lru: typeof lruFactory = require('tiny-lru');
-import { User, TextChannel, Message, MessageEmbedOptions, DiscordAPIError, DMChannel, Guild, APIMessage } from 'discord.js';
+import { User, TextChannel, Message, APIEmbed, DiscordAPIError, DMChannel, Guild } from 'discord.js';
 import * as Redis from 'ioredis';
 import deepEqual = require('deep-equal');
 import { differenceInSeconds, differenceInDays } from 'date-fns';
@@ -454,7 +454,7 @@ export class LobbyReporterTask extends BotTask {
                     Math.min(subLimit + credits, 15)
                 );
 
-                if (this.client.owners.find(x => x.id === guild.ownerID)) {
+                if (this.client.isOwner(guild.ownerId)) {
                     postLimit = 70;
                     actionLimit = 125;
                     subLimit = 20;
@@ -1058,7 +1058,7 @@ export class LobbyReporterTask extends BotTask {
             }
             catch (err) {
                 if (err instanceof DiscordAPIError) {
-                    if ([DiscordErrorCode.UnknownChannel, DiscordErrorCode.MissingAccess].indexOf(err.code) !== -1) {
+                    if ([DiscordErrorCode.UnknownChannel, DiscordErrorCode.MissingAccess].indexOf(err.code as DiscordErrorCode) !== -1) {
                         return true;
                     }
                     else {
@@ -1146,7 +1146,7 @@ export class LobbyReporterTask extends BotTask {
         const lbEmbed = embedGameLobby(trackedLobby.lobby, subscription);
 
         try {
-            const msg = await chan.send({ embed: lbEmbed });
+            const msg = await chan.send({ embeds: [lbEmbed] });
             gameLobMessage.messageId = msg.id;
 
             if (chan instanceof TextChannel) {
@@ -1330,17 +1330,11 @@ export class LobbyReporterTask extends BotTask {
                     }
                 }
                 else {
-                    const msg = (new Message(this.client, {
-                        id: String(lobbyMsg.msg.messageId),
-                    }, chan));
-                    await msg.edit({ embed: lbEmbed });
+                    await chan.messages.edit(String(lobbyMsg.msg.messageId), { embeds: [lbEmbed] });
                 }
             }
             else {
-                const msg = (new Message(this.client, {
-                    id: String(lobbyMsg.msg.messageId),
-                }, chan));
-                const newMsg = await msg.edit({ embed: lbEmbed });
+                const newMsg = await chan.messages.edit(String(lobbyMsg.msg.messageId), { embeds: [lbEmbed] });
                 if (trackedLobby.lobby.status !== GameLobbyStatus.Open) {
                     await this.releaseLobbyMessage(trackedLobby, lobbyMsg, newMsg);
                 }
@@ -1379,7 +1373,7 @@ interface LobbyEmbedOptions {
     showTitle: boolean;
 }
 
-function embedGameLobby(s2gm: S2GameLobby, cfg?: Partial<LobbyEmbedOptions>): MessageEmbedOptions {
+function embedGameLobby(s2gm: S2GameLobby, cfg?: Partial<LobbyEmbedOptions>): APIEmbed {
     if (!cfg) cfg = {};
     cfg = Object.assign<LobbyEmbedOptions, Partial<LobbyEmbedOptions>>({
         showLeavers: false,
@@ -1388,12 +1382,13 @@ function embedGameLobby(s2gm: S2GameLobby, cfg?: Partial<LobbyEmbedOptions>): Me
         showTitle: false,
     }, cfg);
 
-    const em: MessageEmbedOptions = {
+    const em: APIEmbed = {
         title: s2gm.map?.name ?? battleMapLink(s2gm.regionId, s2gm.mapBnetId),
         url: `https://sc2arcade.com/lobby/${s2gm.regionId}/${s2gm.bnetBucketId}/${s2gm.bnetRecordId}`,
         fields: [],
-        timestamp: s2gm.createdAt,
+        timestamp: s2gm.createdAt.toISOString(),
         footer: {
+            text: '',
         },
     };
 

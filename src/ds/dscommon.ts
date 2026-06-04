@@ -1,11 +1,7 @@
-import { createHash } from 'crypto';
 import * as orm from 'typeorm';
-import { PermissionResolvable, Message, Util as DiscordUtil } from 'discord.js';
-import { CommandoClient, Command, CommandInfo, CommandoMessage, FriendlyError, ArgumentCollector } from 'discord.js-commando';
 import { DsBot } from '../bin/dsbot';
 import { logger } from '../logger';
-import { sleep, sleepUnless } from '../helpers';
-import { stripIndents } from 'common-tags';
+import { sleepUnless } from '../helpers';
 
 export enum DiscordClientStatus {
     Ready        = 0,
@@ -71,88 +67,6 @@ export enum DiscordErrorCode {
     ResourceOverloaded                            = 130000,
 }
 
-export type ExtendedCommandInfo = Partial<CommandInfo> & {
-    name: string;
-    deleteOnUserCommandDelete?: boolean;
-    dmOnly?: boolean;
-    userPermissions?: PermissionResolvable[];
-    staffOnly?: boolean;
-};
-
-export abstract class GeneralCommand extends Command {
-    public readonly client: DsBot;
-    public readonly info: ExtendedCommandInfo;
-
-    constructor(client: DsBot, info: ExtendedCommandInfo) {
-        const tmpInfo = Object.assign(<ExtendedCommandInfo>{
-            group: 'util',
-            memberName: info.name,
-            description: '',
-            dmOnly: false,
-            deleteOnUserCommandDelete: false,
-            staffOnly: false,
-        }, info);
-        if (tmpInfo.args) {
-            for (const arg of tmpInfo.args) {
-                if (arg.wait === void 0) {
-                    arg.wait = 60;
-                }
-            }
-        }
-        super(client, tmpInfo as CommandInfo);
-        this.info = tmpInfo;
-    }
-
-    protected get conn() {
-        return this.client.conn;
-    }
-
-    protected get tasks() {
-        return this.client.tasks;
-    }
-
-    isUsable(msg?: Message) {
-        if (msg && this.info.dmOnly && msg.channel.type !== 'dm') {
-            return false;
-        }
-        return super.isUsable(msg);
-    }
-
-    hasPermission(message: CommandoMessage, ownerOverride?: boolean): boolean | string {
-        if (this.client.isStaff(message.author, false)) {
-            if (this.ownerOnly) {
-                return false;
-            }
-            return true;
-        }
-        else if (this.info.staffOnly) {
-            return this.client.isStaff(message.author, false) || this.client.isOwner(message.author);
-        }
-        return super.hasPermission(message, ownerOverride);
-    }
-
-    async run(msg: CommandoMessage, args: object | string | string[], fromPattern: boolean): Promise<Message | Message[]> {
-        if (this.info.dmOnly && msg.channel.type !== 'dm') {
-            throw new FriendlyError(`Given command \`${this.name}\` is meant to be used only in a DM channel.`);
-        }
-
-        try {
-            return await this.exec(msg, args, fromPattern);
-        }
-        catch (err) {
-            const reportId = createHash('sha1').update(JSON.stringify([(err as Error)?.name, (err as Error)?.message, Date.now()])).digest('hex');
-            logger.error(`Failed to execute command. Report #${reportId}`, err, msg, args);
-
-            return msg.reply(stripIndents`
-                An error occurred while running the command.
-                Report ID: \`${reportId}\` (please include it, when reporting issue).
-            `);
-        }
-    }
-
-    public abstract exec(message: CommandoMessage, args: object | string | string[], fromPattern: boolean): Promise<Message | Message[]>;
-}
-
 export abstract class BotTask {
     readonly conn: orm.Connection;
     running = false;
@@ -164,11 +78,14 @@ export abstract class BotTask {
     protected async waitUntilReady() {
         if (this.client.doShutdown) return false;
 
-        let prevStatus: DiscordClientStatus | null = null;
-        while (this.client.ws.status !== DiscordClientStatus.Ready) {
-            if (prevStatus !== this.client.ws.status) {
-                logger.warn(`Task "${this.constructor.name}" cannot proceed, status: ${DiscordClientStatus[this.client.ws.status]}`);
-                prevStatus = this.client.ws.status;
+        // discord.js' WebSocketManager#status is its own `Status` enum; compare by numeric value
+        // (our DiscordClientStatus mirrors the same codes).
+        let prevStatus: number | null = null;
+        while ((this.client.ws.status as number) !== DiscordClientStatus.Ready) {
+            const curStatus = this.client.ws.status as number;
+            if (prevStatus !== curStatus) {
+                logger.warn(`Task "${this.constructor.name}" cannot proceed, status: ${DiscordClientStatus[curStatus]}`);
+                prevStatus = curStatus;
             }
             await sleepUnless(500, () => !this.client.doShutdown);
             if (this.client.doShutdown) {

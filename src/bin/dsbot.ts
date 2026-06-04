@@ -1,121 +1,51 @@
 import * as orm from 'typeorm';
 import { sleep, setupProcessTerminator } from '../helpers';
 import { setupFileLogger, logger } from '../logger';
-import { CommandoClient, CommandoClientOptions, FriendlyError } from 'discord.js-commando';
-import { BotTask } from '../ds/dscommon';
+import { Client, GatewayIntentBits, UserResolvable } from 'discord.js';
 import { LobbyReporterTask } from '../ds/mod/lobbyReporter';
 import { StatusTask } from '../ds/mod/status';
-import { DMChannel, Intents, UserResolvable, HTTPError } from 'discord.js';
-import { SubscriptionsTask } from '../ds/mod/subscriptions';
-import { LobbyPublishCommand } from '../ds/cmd/lobbyPublish';
-import { HelpCommand } from '../ds/cmd/help';
-import { GuildsOverviewCommand } from '../ds/cmd/admin';
-import { oneLine } from 'common-tags';
+import { CommandRegistry, wireInteractionRouter, deployCommands } from '../ds/slash';
+import { loadCommands } from '../ds/loader';
 
-export class DsBot extends CommandoClient {
+export class DsBot extends Client {
     conn: orm.Connection;
+    readonly ownerId = process.env.DS_BOT_OWNER;
+    registry: CommandRegistry;
     tasks: {
         lreporter: LobbyReporterTask;
-        subscription: SubscriptionsTask,
         status?: StatusTask;
     };
     doShutdown: boolean;
 
-    constructor(options?: CommandoClientOptions) {
-        options = Object.assign<CommandoClientOptions, CommandoClientOptions>({
-            // commando
-            owner: process.env.DS_BOT_OWNER,
-            commandPrefix: '.',
-            // commandEditableDuration: 300,
-            nonCommandEditable: false,
-
-            // discord.js
-            messageCacheMaxSize: 50,
-            messageCacheLifetime: 60 * 10,
-            messageSweepInterval: 300,
-            messageEditHistoryMaxSize: 0,
-            disableMentions: 'everyone',
-            retryLimit: 10, // keep hammering Dicord's API, at least 10 times before giving up on specific request
-
-            ws: {
-                intents: [
-                    'GUILDS',
-                    // 'GUILD_MEMBERS',
-                    // 'GUILD_BANS',
-                    // 'GUILD_EMOJIS',
-                    // 'GUILD_INTEGRATIONS',
-                    // 'GUILD_WEBHOOKS',
-                    // 'GUILD_INVITES',
-                    // 'GUILD_VOICE_STATES',
-                    // 'GUILD_PRESENCES',
-                    'GUILD_MESSAGES',
-                    // 'GUILD_MESSAGE_REACTIONS',
-                    // 'GUILD_MESSAGE_TYPING',
-                    'DIRECT_MESSAGES',
-                    // 'DIRECT_MESSAGE_REACTIONS',
-                    // 'DIRECT_MESSAGE_TYPING',
-                ],
-            }
-        }, options);
-        super(options);
+    constructor() {
+        super({
+            intents: [GatewayIntentBits.Guilds],
+            // i.e. forbid `everyone` and `here` mentions
+            allowedMentions: { parse: ['users', 'roles'] },
+            rest: { retries: 10 },
+        });
         this.doShutdown = false;
 
         this.on('error', (e) => logger.error(e.message, e));
         this.on('warn', (s) => logger.warn(s));
         this.on('debug', (s) => logger.debug(s));
-        this.on('ready', () => {
+        this.on('clientReady', () => {
             logger.info(`Logged in as ${this.user.tag} (${this.user.id}) guilds: ${this.guilds.cache.size} channels: ${this.channels.cache.size}`);
-            for (const guild of this.guilds.cache.array().sort((a, b) => a.joinedTimestamp - b.joinedTimestamp).values()) {
+            for (const guild of [...this.guilds.cache.values()].sort((a, b) => a.joinedTimestamp - b.joinedTimestamp)) {
                 logger.info(`Connected with guild "${guild.name}" (${guild.id}) members: ${guild.memberCount} createdAt: ${guild.createdAt} channels: ${guild.channels.cache.size}`);
             }
         });
-        this.on('disconnect', () => logger.warn('Disconnected!'));
+        this.on('shardDisconnect', () => logger.warn('Disconnected!'));
         this.on('shardReconnecting', (id) => logger.warn(`Shard reconnecting ${id} ..`));
         this.on('shardError', (err, id) => logger.warn(`Shard error ${id} ..`, err));
         this.on('shardReady', (id: number, unavailableGuilds?: Set<string>) => {
             logger.info(`Shard ready ${id} , unavailable guilds: ${unavailableGuilds?.size ?? 0}`, unavailableGuilds);
         });
-        this.on('rateLimit', (d) => logger.warn('ratelimit', d));
-
-        this.on('commandRun', (cmd, p, msg, args) => {
-            logger.info(`Command run ${cmd.memberName} by ${msg.author.tag} (${msg.author.id})`, msg.content, args);
-        });
-        this.on('commandError', (cmd, err, cmsg, args, pattern) => {
-            if (err instanceof FriendlyError) {
-                logger.warn(`Error in command ${cmd.groupID}:${cmd.memberName}`, err);
-            }
-            else {
-                logger.error(`Error in command ${cmd.groupID}:${cmd.memberName}`, err);
-            }
-        });
-
-        this.on('message', (msg) => {
-            if (msg.channel instanceof DMChannel && msg.author.id !== this.user.id) {
-                logger.debug(`Received DM from ${msg.author.tag} (${msg.author.id})`, msg.content);
-            }
-        });
+        this.rest.on('rateLimited', (d) => logger.warn('ratelimit', d));
 
         this.on('guildCreate', (guild) => logger.info(`joined guild ${guild.name} (${guild.id})`));
         this.on('guildDelete', (guild) => logger.info(`left guild ${guild.name} (${guild.id})`));
         this.on('guildUnavailable', (guild) => logger.info(`guild unavailable ${guild.name} (${guild.id})`));
-
-        this.registry.registerDefaultTypes();
-        this.registry.registerGroups([
-            ['subscription', 'Subscription'],
-            ['util', 'Utility'],
-            ['admin', 'Admin'],
-        ]);
-        this.registry.registerDefaultCommands({
-            help: false,
-            prefix: false,
-            ping: false,
-            eval: false,
-            commandState: false,
-            unknownCommand: false,
-        });
-        this.registry.registerCommand(HelpCommand);
-        this.registry.registerCommand(LobbyPublishCommand);
-        this.registry.registerCommand(GuildsOverviewCommand);
     }
 
     async prepare() {
@@ -126,7 +56,6 @@ export class DsBot extends CommandoClient {
     async install() {
         this.tasks = {
             lreporter: new LobbyReporterTask(this),
-            subscription: new SubscriptionsTask(this),
             // status: new StatusTask(this)
         };
 
@@ -137,6 +66,24 @@ export class DsBot extends CommandoClient {
         }));
 
         logger.verbose('All tasks loaded!');
+
+        await this.setupCommands();
+    }
+
+    /**
+     * Build the command registry, wire the interaction router, and bulk-deploy.
+     * Runs after tasks are loaded (commands reach the engine via `this.tasks`) and
+     * after the gateway is ready (deploy needs `this.application.id`).
+     */
+    protected async setupCommands() {
+        if (!this.isReady()) {
+            await new Promise<void>(resolve => this.once('clientReady', () => resolve()));
+        }
+
+        this.registry = await loadCommands(this);
+
+        wireInteractionRouter(this, this.registry);
+        await deployCommands(this, this.registry, process.env.DS_BOT_STAFF_GUILD || void 0);
     }
 
     async close() {
@@ -166,7 +113,7 @@ export class DsBot extends CommandoClient {
         }
 
         logger.info('shutting down discord connection..');
-        this.destroy();
+        await this.destroy();
 
         if (this.conn) {
             logger.info('closing mariadb connections..');
@@ -175,6 +122,10 @@ export class DsBot extends CommandoClient {
         }
 
         logger.info('discord closed');
+    }
+
+    isOwner(user: UserResolvable) {
+        return this.users.resolveId(user) === this.ownerId;
     }
 
     get staffMembers() {
@@ -188,7 +139,7 @@ export class DsBot extends CommandoClient {
     }
 
     isStaff(user: UserResolvable, includeOwner = true) {
-        return this.staffMembers.findIndex(x => x.id === this.users.resolveID(user)) !== -1 || this.isOwner(user);
+        return this.staffMembers.findIndex(x => x.id === this.users.resolveId(user)) !== -1 || this.isOwner(user);
     }
 }
 

@@ -12,6 +12,8 @@
             "es2019",
             "es2020",
             "esnext.asynciterable",
+            // discord.js >=14.19 typings reference AsyncDisposable / Symbol.asyncDispose
+            "esnext.disposable",
             // "DOM", // due to axios-case-converter
         ],
         "preserveConstEnums": true,
