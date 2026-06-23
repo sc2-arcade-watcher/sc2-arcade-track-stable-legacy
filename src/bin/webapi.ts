@@ -4,11 +4,9 @@ import { fastify, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import fastifyStatic from 'fastify-static';
 import fastifyRateLimit from 'fastify-rate-limit';
-import * as fastifyOAS from 'fastify-oas';
 import fastifyCors from 'fastify-cors';
 import { setupFileLogger, logger } from '../logger';
 import { execAsync, systemdNotifyReady, setupProcessTerminator } from '../helpers';
-import { stripIndents } from 'common-tags';
 import { MapResolver } from '../map/mapResolver';
 import { AccountPrivileges } from '../entity/AppAccount';
 
@@ -77,6 +75,7 @@ server.register(fastifyCors, {
 server.register(require('../api/plugins/cursorPagination').default);
 server.register(require('../api/plugins/authManager').default);
 server.register(require('../api/plugins/accessManager').default);
+// server.register(require('../api/plugins/openapi').default, { webapiPort: webapiPort });
 
 server.addHook('onRequest', (req, reply, done) => {
     (<any>req.raw).hrtime = process.hrtime();
@@ -94,45 +93,6 @@ server.addHook('onResponse', (req, reply, done) => {
 server.addHook('onError', (req, reply, err, done) => {
     logger.warn(`REQ#${req.id} ERR:`, err);
     done();
-});
-
-server.register(fastifyOAS, <fastifyOAS.FastifyOASOptions>{
-    routePrefix: '/docs/api',
-    exposeRoute: true,
-    hideUntagged: true,
-    swagger: {
-        info: {
-            title: 'StarCraft II Arcade API (Unofficial)',
-        },
-        servers: [
-            {
-                url: process.env.ENV === 'dev' ? `http://localhost:${webapiPort}` : `https://api.sc2arcade.com`,
-                description: process.env.ENV ?? ''
-            },
-        ],
-        schemes: [
-            process.env.ENV === 'dev' ? 'http' : 'https'
-        ],
-        consumes: ['application/json'],
-        produces: ['application/json'],
-        tags: [
-            {
-                name: 'Lobbies',
-                description: stripIndents`
-                    **Publicly** hosted games on Arcade.
-                `,
-            },
-            {
-                name: 'Maps',
-                description: stripIndents`
-                    Maps & mods published on Arcade.
-                `,
-            },
-            {
-                name: 'Profiles',
-            },
-        ],
-    }
 });
 
 server.register(require('../api/routes/content/donations').default);

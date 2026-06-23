@@ -18,21 +18,6 @@ export default fp(async (server, opts) => {
         schema: {
             tags: ['Lobbies'],
             summary: 'History of public lobbies.',
-            description: stripIndents`
-                It allows to fetch history of lobbies of:
-                - specific region: provide \`regionId\`
-                - specific map: provide \`regionId\` and \`mapId\`
-                - specific player: provide \`profileHandle\`
-
-                The order in which lobbies are returned is based on internal ID (it's incremented whenever new lobby is being made). What means:
-                - Sorting is based on the time it has been hosted, not when it has been closed. However direction (newest/oldest) can be changed by using \`orderDirection\` parameter.
-                - Internal ID while exposed, should not be relied on. It's possible the database will be restructured at some point, and these internal IDs will change. To determine an unique lobby, a combination of \`{regionId},{bnetBucketId},{bnetRecordId}\` should be used - those IDs are Battle.net specific and can be trusted.
-
-                Known issues:
-                - It returns not only closed lobbies, but also those that are currently open - this isn't intended, and will be fixed in the future.
-
-                NOTICE: This endpoint is not yet stable and might be changed in the future.
-            `,
             querystring: {
                 type: 'object',
                 properties: {
@@ -65,10 +50,10 @@ export default fp(async (server, opts) => {
                         type: 'boolean',
                         default: false,
                     },
-                    includeSlotsJoinInfo: {
-                        type: 'boolean',
-                        default: false,
-                    },
+                    // includeSlotsJoinInfo: {
+                    //     type: 'boolean',
+                    //     default: false,
+                    // },
                     // includeJoinHistory: {
                     //     type: 'boolean',
                     //     default: false,

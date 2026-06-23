@@ -85,34 +85,36 @@ export default fp(async (server, opts) => {
             return reply.code(403).send();
         }
 
-        let orderByKey: string | string[];
+        let orderByKey: string[] = [];
         switch (request.query.orderBy) {
-            case 'id':
             case 'name': {
-                orderByKey = `profile.${request.query.orderBy}`;
+                orderByKey = [`profile.${request.query.orderBy}`];
                 break;
             }
             case 'lobbiesStarted':
             case 'lobbiesHostedStarted': {
-                orderByKey = `statPlayer.${request.query.orderBy}`;
+                orderByKey = [`statPlayer.${request.query.orderBy}`];
                 break;
             }
             case 'profileId': {
                 orderByKey = [
-                    'profile.regionId',
-                    'profile.realmId',
                     'profile.profileId',
+                    'profile.realmId',
                 ];
                 break;
             }
-            default: {
-                return reply.code(400).send();
+            case 'id': {
+                orderByKey = [
+                    'profile.id',
+                ];
+                break;
             }
         }
+        // orderByKey.push(`profile.id`);
 
         const pQuery = request.parseCursorPagination({
             paginationKeys: orderByKey,
-            itemsMaxLimit: 500,
+            itemsMaxLimit: (!!(request?.userAccount)) ? 500 : 300,
         });
 
         const qb = server.conn.getRepository(S2StatsPlayerMap).createQueryBuilder('statPlayer')

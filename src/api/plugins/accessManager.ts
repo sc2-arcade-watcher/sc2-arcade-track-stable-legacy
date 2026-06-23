@@ -35,6 +35,7 @@ export type IAccessManager = {
     isMapAccessGranted(kind: MapAccessAttributes, mapOrHeadermap: S2Map | S2MapHeader, userAccount?: AppAccount): Promise<boolean>;
     isMapAccessGranted(kind: MapAccessAttributes[], mapOrHeader: S2Map | S2MapHeader, userAccount?: AppAccount): Promise<boolean[]>;
     isProfileAccessGranted(kind: ProfileAccessAttributes, profile: S2Profile | PlayerProfileParams, userAccount?: AppAccount): Promise<boolean>;
+    isProfileAccessGranted(kind: ProfileAccessAttributes[], profile: S2Profile | PlayerProfileParams, userAccount?: AppAccount): Promise<boolean[]>;
 }
 
 type RestrictionOverrides = {
@@ -200,7 +201,8 @@ class AccessManager implements IAccessManager {
         return Array.isArray(kind) ? results : results.shift();
     }
 
-    async isProfileAccessGranted(kind: ProfileAccessAttributes, profile: PlayerProfileParams, userAccount?: AppAccount): Promise<boolean> {
+    // @ts-ignore
+    async isProfileAccessGranted(kind: ProfileAccessAttributes | ProfileAccessAttributes[], profile: PlayerProfileParams, userAccount?: AppAccount): Promise<boolean | boolean[]> {
         // allow access if requesting user is privileged regardless of privacy settings
         if (
             userAccount && (
@@ -208,7 +210,7 @@ class AccessManager implements IAccessManager {
                 await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })
             )
         ) {
-            return true;
+            return Array.isArray(kind) ? kind.map(() => true) : true;
         }
 
         const profileBattleAccount = await this.conn.getRepository(BnAccount)
@@ -226,44 +228,63 @@ class AccessManager implements IAccessManager {
 
         // allow access to author's own content
         if (userAccount && userAccount.bnAccountId === profileBattleAccount?.id) {
-            return true;
+            return Array.isArray(kind) ? kind.map(() => true) : true;
         }
 
         const crestrict = this.matchRule(profileHandle(profile));
-        if (typeof crestrict !== 'undefined') {
-            return crestrict === APIAccessActionPolicy.Allow ? true : false;
-        }
-
         const preferences = getEffectiveAccountPreferences(profileBattleAccount);
 
-        switch (kind) {
-            case ProfileAccessAttributes.Details: {
-                if (preferences.profilePrivate) {
-                    return false;
-                }
-                break;
+        const results: boolean[] = [];
+        const kinds = Array.isArray(kind) ? kind : [kind];
+        for (const currKind of kinds) {
+            if (typeof crestrict !== 'undefined') {
+                results.push(APIAccessActionPolicy.Allow ? true : false);
+                continue;
             }
 
-            case ProfileAccessAttributes.PrivateMapList: {
-                if (preferences.profilePrivate || !preferences.mapPrivListed) {
-                    return false;
+            switch (currKind) {
+                case ProfileAccessAttributes.Details: {
+                    if (preferences.profilePrivate) {
+                        results.push(false);
+                    }
+                    else {
+                        results.push(true);
+                    }
+                    break;
                 }
-                break;
-            }
 
-            case ProfileAccessAttributes.PublicMapList: {
-                if (preferences.profilePrivate) {
-                    return false;
+                case ProfileAccessAttributes.PrivateMapList: {
+                    if (preferences.profilePrivate || !preferences.mapPrivListed) {
+                        results.push(false);
+                    }
+                    else {
+                        results.push(true);
+                    }
+                    break;
                 }
-                break;
-            }
 
-            default: {
-                return false;
+                case ProfileAccessAttributes.PublicMapList: {
+                    if (preferences.profilePrivate) {
+                        results.push(false);
+                    }
+                    else {
+                        results.push(true);
+                    }
+                    break;
+                }
+
+                default: {
+                    throw new Error(`Unhandled profile access attribute: ${currKind}`);
+                }
             }
         }
 
-        return true;
+        if (Array.isArray(kind)) {
+            return results;
+        }
+        else {
+            return results.shift();
+        }
     }
 }
 

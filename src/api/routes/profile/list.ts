@@ -48,6 +48,7 @@ export default fp(async (server, opts) => {
                 properties: {
                     regionId: {
                         type: 'number',
+                        enum: [1, 2, 3],
                     },
                     name: {
                         type: 'string',
@@ -83,9 +84,14 @@ export default fp(async (server, opts) => {
         let orderByKey: string | string[];
         switch (request.query.orderBy) {
             case 'id':
+                orderByKey = `profile.${request.query.orderBy}`;
+                break;
+
             case 'name':
             case 'lastOnlineAt': {
-                orderByKey = `profile.${request.query.orderBy}`;
+                orderByKey = [
+                    `profile.${request.query.orderBy}`,
+                ];
                 break;
             }
             case 'profileId': {

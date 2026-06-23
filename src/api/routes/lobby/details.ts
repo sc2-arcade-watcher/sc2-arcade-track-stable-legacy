@@ -2,6 +2,7 @@ import fp from 'fastify-plugin';
 import { S2GameLobbyRepository } from '../../../repository/S2GameLobbyRepository';
 import { GameLobbyStatus } from '../../../common';
 import { AccountPrivileges } from '@app/entity/AppAccount';
+import { differenceInDays, differenceInHours } from 'date-fns';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -117,12 +118,23 @@ export default fp(async (server, opts) => {
             'lobby.slotsHumansTotal',
             'lobby.snapshotUpdatedAt',
         ]);
-        if (await server.accessManager.isAuthorized({ userAccount: request.userAccount, kind: AccountPrivileges.Overseer })) {
-        }
+
 
         const result = await qb.getOne();
         if (!result) {
             return reply.type('application/json').code(404).send();
+        }
+
+        if (
+            differenceInDays(Date.now(), result.createdAt) >= (!!(request?.userAccount) ? 45 : 90)
+        ) {
+            const isAuthorized = await server.accessManager.isAuthorized({
+                userAccount: request?.userAccount,
+                kind: AccountPrivileges.Overseer,
+            });
+            if (!isAuthorized) {
+                return reply.type('application/json').code(403).send();
+            }
         }
 
         if (result.status !== GameLobbyStatus.Open) {

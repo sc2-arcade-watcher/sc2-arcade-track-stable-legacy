@@ -25,7 +25,6 @@ export default fp(async (server, opts) => {
             },
         },
         schema: {
-            hide: true,
             tags: ['Lobbies'],
             summary: 'Open and recently closed lobbies',
             querystring: {
@@ -57,25 +56,30 @@ export default fp(async (server, opts) => {
                     recentlyClosedThreshold: {
                         type: 'number',
                         minimum: 0,
-                        maximum: 120,
+                        maximum: 30,
                         default: 0,
                     },
                 }
             },
         },
     }, async (request, reply) => {
-        let isRequestPermitted = true;
+        if (request.query.includeSlotsProfile || request?.userAccount) {
+            request.query.includeSlotsProfile = false;
+        }
+
         if (
-            request.params.includeJoinHistory === true ||
-            request.params.recentlyClosedThreshold > 0
+            request.query.includeSlotsJoinInfo ||
+            request.query.includeJoinHistory ||
+            request.query.recentlyClosedThreshold > 0
         ) {
-            isRequestPermitted = await server.accessManager.isAuthorized({
+            const isRequestPermitted = await server.accessManager.isAuthorized({
                 userAccount: request.userAccount,
                 kind: AccountPrivileges.Overseer
             });
+            if (!isRequestPermitted) {
+                return reply.type('application/json').code(403).send();
+            }
         }
-        if (!isRequestPermitted) return reply.type('application/json').code(403).send();
-
 
         // that's really disgusting way of caching, but should do the job for now
         const cacheKey = JSON.stringify(Object.keys(request.query).sort().map(x => [x, request.query[x]]));

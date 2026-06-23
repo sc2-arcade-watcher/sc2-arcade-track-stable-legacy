@@ -7,6 +7,7 @@ import { S2Profile } from '../../../entity/S2Profile';
 import { ProfileAccessAttributes } from '../../plugins/accessManager';
 import { localProfileId } from '../../../common';
 import { S2MapHeader } from '../../../entity/S2MapHeader';
+import { AccountPrivileges } from '@app/entity/AppAccount';
 
 export default fp(async (server, opts) => {
     const fulltextStopWords = ['a', 'about', 'an', 'are', 'as', 'at', 'be', 'by', 'com', 'de', 'en', 'for', 'from', 'how', 'i', 'in', 'is', 'it', 'la', 'of', 'on', 'or', 'that', 'the', 'this', 'to', 'was', 'what', 'when', 'where', 'who', 'will', 'with', 'und', 'the', 'www'];
@@ -27,6 +28,7 @@ export default fp(async (server, opts) => {
                     },
                     regionId: {
                         type: 'number',
+                        enum: [1, 2, 3],
                     },
                     type: {
                         type: 'string',
@@ -71,37 +73,35 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
-        let orderByKey: string;
+        let canDisplayPrivate = false;
+        let orderByKey: string[] = [];
         switch (request.query.orderBy) {
             case 'id': {
-                orderByKey = 'map.id';
+                orderByKey = ['map.id'];
                 break;
             }
             case 'versionId': {
-                orderByKey = 'cver.id';
+                orderByKey = ['cver.id'];
                 break;
             }
             case 'name': {
-                orderByKey = 'map.name';
+                orderByKey = ['map.name'];
                 break;
             }
             case 'updated': {
-                orderByKey = 'map.updatedAt';
+                orderByKey = ['map.updatedAt'];
                 break;
             }
             case 'published': {
-                orderByKey = 'map.publishedAt';
+                orderByKey = ['map.publishedAt'];
                 break;
             }
             case 'popularity': {
-                orderByKey = 'stMap.participantsUniqueTotal';
-                break;
-            }
-            default: {
-                orderByKey = 'map.id';
+                orderByKey = ['stMap.participantsUniqueTotal'];
                 break;
             }
         }
+        // orderByKey.push('map.id');
         const pQuery = request.parseCursorPagination({
             paginationKeys: orderByKey,
         });
@@ -121,10 +121,11 @@ export default fp(async (server, opts) => {
                 'map.maxPlayers',
                 'map.updatedAt',
                 'map.publishedAt',
+                'map.userReviewsCount',
+                'map.userReviewsRating',
             ])
             .innerJoin('map.currentVersion', 'cver')
             .addSelect([
-                'cver.id',
                 'cver.minorVersion',
                 'cver.majorVersion',
                 'cver.isPrivate',
@@ -151,8 +152,8 @@ export default fp(async (server, opts) => {
                 return reply.code(400).send();
             }
 
-            const canListMaps = await server.accessManager.isProfileAccessGranted(
-                request.query.showPrivate ? ProfileAccessAttributes.PrivateMapList : ProfileAccessAttributes.PublicMapList,
+            const [canListPrivateMaps, canListMaps] = await server.accessManager.isProfileAccessGranted(
+                [ProfileAccessAttributes.PrivateMapList, ProfileAccessAttributes.PublicMapList],
                 requestedAuthor,
                 request.userAccount
             );
@@ -161,6 +162,7 @@ export default fp(async (server, opts) => {
                     message: `Published maps cannot be shown for this profile.`
                 });
             }
+            canDisplayPrivate = canListPrivateMaps;
 
             qb.andWhere('map.regionId = :regionId AND map.authorLocalProfileId = :localProfileId', {
                 regionId: requestedAuthor.regionId,
@@ -189,6 +191,7 @@ export default fp(async (server, opts) => {
         }
 
         if (request.query.archiveHash !== void 0) {
+            canDisplayPrivate = true;
             const archiveHashQb = server.conn.getRepository(S2MapHeader)
                 .createQueryBuilder('mhead')
                 .select([
@@ -213,7 +216,15 @@ export default fp(async (server, opts) => {
             }
         }
 
-        if (!request.query.showPrivate) {
+        if (request.query.showPrivate) {
+            const isOverseer = (request.userAccount?.privileges & AccountPrivileges.Overseer) === AccountPrivileges.Overseer;
+            if (!canDisplayPrivate && !isOverseer) {
+                return reply.code(403).send({
+                    message: `Private maps cannot be listed in this context.`
+                });
+            }
+        }
+        else {
             qb.andWhere('cver.isPrivate = false');
         }
 

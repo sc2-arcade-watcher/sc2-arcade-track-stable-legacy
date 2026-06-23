@@ -15,9 +15,9 @@ export type UserPrivacyPreferencesNullable = Nullable<UserPrivacyPreferences>;
 export const defaultAccountSettings: UserPrivacyPreferences = {
     profilePrivate: false,
     mapPubDownload: true,
-    mapPrivDownload: true,
-    mapPrivDetails: true,
-    mapPrivListed: true,
+    mapPrivDownload: false,
+    mapPrivDetails: false,
+    mapPrivListed: false,
 };
 
 @Entity()

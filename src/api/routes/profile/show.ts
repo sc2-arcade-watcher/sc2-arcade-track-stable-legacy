@@ -38,6 +38,7 @@ export default fp(async (server, opts) => {
                 'profile.avatar',
                 'profile.profileGameId',
                 'profile.battleTag',
+                'profile.lastOnlineAt',
             ])
             .andWhere('profile.regionId = :regionId AND profile.realmId = :realmId AND profile.profileId = :profileId', {
                 regionId: request.params.regionId,
@@ -120,6 +121,7 @@ export default fp(async (server, opts) => {
                 'profile.avatar',
                 'profile.profileGameId',
                 'profile.battleTag',
+                'profile.lastOnlineAt',
             ])
             .andWhere('profile.regionId = :regionId AND profile.profileGameId = :profileGameId', {
                 regionId: request.params.regionId,

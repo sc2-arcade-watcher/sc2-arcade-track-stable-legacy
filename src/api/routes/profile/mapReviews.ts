@@ -2,6 +2,8 @@ import fp from 'fastify-plugin';
 import { S2MapReview } from '../../../entity/S2MapReview';
 import { S2Profile } from '../../../entity/S2Profile';
 import { S2MapReviewRepository } from '@app/repository/S2MapReviewRepository';
+import type { PlayerProfileParams } from '@app/bnet/common';
+import { ProfileAccessAttributes } from '@app/api/plugins/accessManager';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -48,29 +50,39 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
-        let orderByKey: string;
+        const canAccessDetails = await server.accessManager.isProfileAccessGranted(
+            ProfileAccessAttributes.Details,
+            {
+                regionId: request.params.regionId,
+                realmId: request.params.realmId,
+                profileId: request.params.profileId,
+            },
+            request.userAccount
+        );
+        if (!canAccessDetails) {
+            return reply.code(403).send();
+        }
+
+        let orderByKey: string[] = [];
         switch (request.query.orderBy) {
             case 'created': {
-                orderByKey = 'review.createdAt';
+                orderByKey.push('review.createdAt');
                 break;
             }
             case 'updated': {
-                orderByKey = 'review.updatedAt';
+                orderByKey.push('review.updatedAt');
                 break;
             }
             case 'rating': {
-                orderByKey = 'review.rating';
+                orderByKey.push('review.rating');
                 break;
             }
             case 'helpful': {
-                orderByKey = 'review.helpfulCount';
-                break;
-            }
-            default: {
-                orderByKey = 'review.id';
+                orderByKey.push('review.helpfulCount');
                 break;
             }
         }
+        orderByKey.push('review.id');
         const pQuery = request.parseCursorPagination({
             paginationKeys: orderByKey,
         });

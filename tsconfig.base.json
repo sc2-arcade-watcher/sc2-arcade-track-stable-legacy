@@ -50,7 +50,7 @@
     "files": [
         "./src/api/plugins/accessManager.d.ts",
         "./src/api/plugins/authManager.d.ts",
-        "./src/api/oas.d.ts"
+        "./src/api/plugins/openapi.d.ts",
     ],
     "ts-node": {
         "require": ["tsconfig-paths/register"],

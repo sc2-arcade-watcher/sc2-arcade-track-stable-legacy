@@ -53,17 +53,14 @@ export default fp(async (server, opts) => {
             },
         }
     }, async (request, reply) => {
-        let orderByKey: string | string[];
+        let orderByKey: string[] = [];
         switch (request.query.orderBy) {
-            case 'id':
             case 'date': {
-                orderByKey = `profMatch.${request.query.orderBy}`;
+                orderByKey = [`profMatch.${request.query.orderBy}`];
                 break;
             }
-            default: {
-                return reply.code(400).send();
-            }
         }
+        orderByKey.push(`profMatch.id`);
 
         const pQuery = request.parseCursorPagination({
             paginationKeys: orderByKey,

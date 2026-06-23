@@ -11,7 +11,7 @@ export interface CursorPaginationQuery {
     limit: number;
     fetchLimit: number;
     getOrderDirection: (order?: 'ASC' | 'DESC') => 'ASC' | 'DESC';
-    getOperator: (dir: 'before' | 'after', order?: 'ASC' | 'DESC') => '>' | '<';
+    getOperator: (dir: 'before' | 'after', order?: 'ASC' | 'DESC', isLast?: boolean) => '>' | '<' | '>=' | '<=';
     applyQuery: (qb: orm.SelectQueryBuilder<any>, order?: 'ASC' | 'DESC') => orm.SelectQueryBuilder<any>;
     toRawKey: (s: string) => string;
     toFieldKey: (s: string) => string;
@@ -58,15 +58,18 @@ declare module 'fastify' {
 export default fp(async (server, opts) => {
     server.decorateRequest('parseCursorPagination', function (this: FastifyRequest<{ Querystring: any }>, opts: CursorPaginationParams = {}) {
         const defaultLimit = opts.itemsDefaultLimit ?? 20;
-        const maximumLimit = opts.itemsMaxLimit ?? 200;
+        const maximumLimit = opts.itemsMaxLimit ?? 100;
 
         let limit = parseInt(this.query.limit);
         if (Number.isNaN(limit)) {
             limit = defaultLimit;
         }
         else {
-            if (this.userAccount?.privileges & AccountPrivileges.SuperAdmin) {
-                limit = Math.min(100000, Math.max(limit, 1));
+            if ((this.userAccount?.privileges & AccountPrivileges.SuperAdmin) === AccountPrivileges.SuperAdmin) {
+                limit = Math.min(10000, Math.max(limit, 1));
+            }
+            else if ((this.userAccount?.privileges & AccountPrivileges.Overseer) === AccountPrivileges.Overseer) {
+                limit = Math.min(1000, Math.max(limit, 1));
             }
             else {
                 limit = Math.min(maximumLimit, Math.max(limit, 1));
@@ -114,26 +117,26 @@ export default fp(async (server, opts) => {
             return order;
         };
 
-        pq.getOperator = (dir: 'before' | 'after', order?: 'ASC' | 'DESC') => {
+        pq.getOperator = (dir: 'before' | 'after', order?: 'ASC' | 'DESC', isLast: boolean = false) => {
             if (dir === 'before' && pq.getOrderDirection(order) === 'ASC') {
-                return '>';
+                return isLast ? '>' : '>=';
             }
             else if (dir === 'before' && pq.getOrderDirection(order) === 'DESC') {
-                return '<';
+                return isLast ? '<' : '<=';
             }
             else if (dir === 'after' && pq.getOrderDirection(order) === 'ASC') {
-                return '>';
+                return isLast ? '>' : '>=';
             }
             else if (dir === 'after' && pq.getOrderDirection(order) === 'DESC') {
-                return '<';
+                return isLast ? '<' : '<=';
             }
         };
 
         pq.applyQuery = (qb, order) => {
             const dir = pq.before ? 'before' : pq.after ? 'after' : null;
-            for (const k of pq.paginationKeys) {
+            for (const [i, k] of pq.paginationKeys.entries()) {
                 if (dir) {
-                    qb.andWhere(k + ' ' + pq.getOperator(dir, order) + ' :' + pq.toQueryKey(k));
+                    qb.andWhere(k + ' ' + pq.getOperator(dir, order, i === pq.paginationKeys.length - 1) + ' :' + pq.toQueryKey(k));
                 }
                 qb.addOrderBy(k, pq.getOrderDirection(order));
             }

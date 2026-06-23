@@ -4,6 +4,8 @@ import { S2LobbyMatch } from '../../../entity/S2LobbyMatch';
 import { S2LobbyMatchProfile } from '../../../entity/S2LobbyMatchProfile';
 import { S2ProfileMatch } from '../../../entity/S2ProfileMatch';
 import { S2Profile } from '../../../entity/S2Profile';
+import { AccountPrivileges } from '@app/entity/AppAccount';
+import { differenceInDays } from 'date-fns';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -74,7 +76,19 @@ export default fp(async (server, opts) => {
             return reply.code(404).send();
         }
 
-        reply.header('Cache-control', 'public, maxage=600, s-maxage=600');
+        if (
+            differenceInDays(Date.now(), result.completedAt) >= (!!(request?.userAccount) ? 45 : 90)
+        ) {
+            const isAuthorized = await server.accessManager.isAuthorized({
+                userAccount: request?.userAccount,
+                kind: AccountPrivileges.Overseer,
+            });
+            if (!isAuthorized) {
+                return reply.type('application/json').code(403).send();
+            }
+        }
+
+        reply.header('Cache-control', 'private, maxage=60, s-maxage=60');
         return reply.send(result);
     });
 });

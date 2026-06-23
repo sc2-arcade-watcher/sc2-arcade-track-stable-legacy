@@ -45,29 +45,27 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
-        let orderByKey: string;
+        let orderByKey: string[] = [];
         switch (request.query.orderBy) {
             case 'created': {
-                orderByKey = 'review.createdAt';
+                orderByKey = ['review.createdAt'];
                 break;
             }
             case 'updated': {
-                orderByKey = 'review.updatedAt';
+                orderByKey = ['review.updatedAt'];
                 break;
             }
             case 'rating': {
-                orderByKey = 'review.rating';
+                orderByKey = ['review.rating'];
                 break;
             }
             case 'helpful': {
-                orderByKey = 'review.helpfulCount';
-                break;
-            }
-            default: {
-                orderByKey = 'review.id';
+                orderByKey = ['review.helpfulCount'];
                 break;
             }
         }
+        // orderByKey.push('review.id');
+
         const pQuery = request.parseCursorPagination({
             paginationKeys: orderByKey,
         });
