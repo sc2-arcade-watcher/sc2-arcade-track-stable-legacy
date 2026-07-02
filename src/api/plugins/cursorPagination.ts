@@ -69,7 +69,7 @@ export default fp(async (server, opts) => {
                 limit = Math.min(10000, Math.max(limit, 1));
             }
             else if ((this.userAccount?.privileges & AccountPrivileges.Overseer) === AccountPrivileges.Overseer) {
-                limit = Math.min(1000, Math.max(limit, 1));
+                limit = Math.min(10000, Math.max(limit, 1));
             }
             else {
                 limit = Math.min(maximumLimit, Math.max(limit, 1));

@@ -61,6 +61,9 @@ server.register(fastifyRateLimit, {
         if (req.userAccount && (req.userAccount.privileges & AccountPrivileges.SuperAdmin) !== 0) {
             m *= 10;
         }
+        if (req.userAccount && (req.userAccount.privileges & AccountPrivileges.Overseer) !== 0) {
+            m *= 5;
+        }
         return m;
     },
 
