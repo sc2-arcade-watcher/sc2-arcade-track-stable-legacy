@@ -8,6 +8,11 @@ export default fp(async (server, opts) => {
         Querystring: any,
         Params: any,
     }>('/maps/:regionId/:mapId/match-history', {
+        // TODO: this endpoint has no authorization of any kind, yet querying it with an exact `date`
+        // discloses the full set of players who took part in a game at that instant - including games
+        // which were never publicly listed and thus have no lobby attributing them to anyone. Every
+        // other route reaching profile-adjacent data gates it; consider whether this one should too,
+        // and whether `Cache-control: public` below is appropriate if so.
         schema: {
             tags: ['Maps'],
             params: {
@@ -113,6 +118,9 @@ export default fp(async (server, opts) => {
             }
         }
 
+        // TODO: leftover debug logging, running on every request in production. The second call is also
+        // reached before the validity check below - `toISOString()` throws RangeError on an unparseable
+        // `date`, so a malformed value yields a 500 rather than the 400 that was intended.
         if (request.query.date) {
             console.log(request.query);
             const mDate = new Date(
