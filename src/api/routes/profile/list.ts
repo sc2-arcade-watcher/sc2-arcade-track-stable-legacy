@@ -1,7 +1,8 @@
 import fp from 'fastify-plugin';
-import { S2Profile } from '../../../entity/S2Profile';
 import { parseProfileHandle } from '../../../bnet/common';
 import { stripIndents } from 'common-tags';
+import { AccountPrivileges } from '../../../entity/AppAccount';
+import { S2ProfileRepository } from '../../../repository/S2ProfileRepository';
 
 function swapEndianess(input: number | string) {
     const a = BigInt(input).toString(16).padStart(16, '0');
@@ -42,6 +43,10 @@ export default fp(async (server, opts) => {
             summary: 'List of player profiles',
             description: stripIndents`
                 NOTICE: This endpoint is not yet stable and might be changed in the future.
+
+                ---
+
+                Searching by \`bnetAccountId\` requires elevated privileges - it responds with \`403\` otherwise. Only associations which have been verified through Blizzard API are taken into account. The same applies to the \`bnetAccountId\` field on the returned profiles - it's included only for sufficiently privileged requests, where \`null\` denotes a profile without a verified association.
             `,
             querystring: {
                 type: 'object',
@@ -58,6 +63,10 @@ export default fp(async (server, opts) => {
                     },
                     battleTag: {
                         type: 'string',
+                    },
+                    bnetAccountId: {
+                        type: 'integer',
+                        minimum: 1,
                     },
                     orderDirection: {
                         type: 'string',
@@ -108,7 +117,9 @@ export default fp(async (server, opts) => {
             paginationKeys: orderByKey,
         });
 
-        const qb = server.conn.getRepository(S2Profile)
+        const profileRepo = server.conn.getCustomRepository(S2ProfileRepository);
+
+        const qb = profileRepo
             .createQueryBuilder('profile')
             .select([
                 'profile.regionId',
@@ -124,6 +135,25 @@ export default fp(async (server, opts) => {
             .limit(pQuery.fetchLimit)
         ;
         qb.andWhere('profile.deleted = 0');
+
+        const canRevealAccount = await server.accessManager.isAuthorizedAny({
+            userAccount: request.userAccount,
+            kinds: [AccountPrivileges.Moderator, AccountPrivileges.DataHoarder],
+        });
+        if (canRevealAccount) {
+            profileRepo.addAccountLink(qb);
+        }
+
+        if (request.query.bnetAccountId !== void 0) {
+            if (!canRevealAccount) {
+                return reply.code(403).send();
+            }
+            // `plink` is guaranteed to be joined at this point, and constraining it here turns
+            // the left join into an effective inner join
+            qb.andWhere('plink.accountId = :bnetAccountId', {
+                bnetAccountId: request.query.bnetAccountId,
+            });
+        }
 
         if (request.query.profileHandle !== void 0) {
             const requestedProfile = parseProfileHandle(request.query.profileHandle) ?? { regionId: 0, realmId: 0, profileId: 0 };
@@ -165,6 +195,11 @@ export default fp(async (server, opts) => {
 
         pQuery.applyQuery(qb, request.query.orderDirection?.toUpperCase());
 
-        return reply.code(200).sendWithCursorPagination(await qb.getRawAndEntities(), pQuery);
+        const rData = await qb.getRawAndEntities();
+        if (canRevealAccount) {
+            profileRepo.flattenAccountLink(rData.entities);
+        }
+
+        return reply.code(200).sendWithCursorPagination(rData, pQuery);
     });
 });

@@ -32,6 +32,7 @@ export enum ProfileAccessAttributes {
 export type IAccessManager = {
     init(): Promise<void>;
     isAuthorized(params: { userAccount: AppAccount, kind: AccountPrivileges }): Promise<boolean>;
+    isAuthorizedAny(params: { userAccount?: AppAccount, kinds: AccountPrivileges[] }): Promise<boolean>;
     isMapAccessGranted(kind: MapAccessAttributes, mapOrHeadermap: S2Map | S2MapHeader, userAccount?: AppAccount): Promise<boolean>;
     isMapAccessGranted(kind: MapAccessAttributes[], mapOrHeader: S2Map | S2MapHeader, userAccount?: AppAccount): Promise<boolean[]>;
     isProfileAccessGranted(kind: ProfileAccessAttributes, profile: S2Profile | PlayerProfileParams, userAccount?: AppAccount): Promise<boolean>;
@@ -91,6 +92,20 @@ class AccessManager implements IAccessManager {
         if (typeof params.userAccount === 'undefined') return false;
 
         return (params.userAccount.privileges & params.kind) === params.kind;
+    }
+
+    /**
+     * privileges are independent flags rather than a hierarchy - this grants access when the user
+     * holds at least one out of several which are considered equivalent for a given purpose
+     */
+    async isAuthorizedAny(params: { userAccount?: AppAccount, kinds: AccountPrivileges[] }): Promise<boolean> {
+        for (const kind of params.kinds) {
+            if (await this.isAuthorized({ userAccount: params.userAccount, kind: kind })) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // @ts-ignore

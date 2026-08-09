@@ -1,6 +1,7 @@
 import fp from 'fastify-plugin';
-import { S2Profile } from '../../../entity/S2Profile';
 import { stripIndents } from 'common-tags';
+import { AccountPrivileges } from '../../../entity/AppAccount';
+import { S2ProfileRepository } from '../../../repository/S2ProfileRepository';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -10,6 +11,9 @@ export default fp(async (server, opts) => {
         schema: {
             tags: ['Profiles'],
             summary: 'Info about player profile',
+            description: stripIndents`
+                The \`bnetAccountId\` field, which tells the Battle.net account a profile belongs to, requires elevated privileges - it's omitted entirely otherwise. Only associations which have been verified through Blizzard API are taken into account, thus \`null\` denotes a profile without a verified association.
+            `,
             params: {
                 type: 'object',
                 required: ['regionId', 'realmId', 'profileId'],
@@ -27,7 +31,13 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
-        const profile = await server.conn.getRepository(S2Profile)
+        const profileRepo = server.conn.getCustomRepository(S2ProfileRepository);
+        const canRevealAccount = await server.accessManager.isAuthorizedAny({
+            userAccount: request.userAccount,
+            kinds: [AccountPrivileges.Moderator, AccountPrivileges.DataHoarder],
+        });
+
+        const qb = profileRepo
             .createQueryBuilder('profile')
             .select([
                 'profile.regionId',
@@ -46,14 +56,25 @@ export default fp(async (server, opts) => {
                 profileId: request.params.profileId,
             })
             .limit(1)
-            .getOne()
         ;
+
+        if (canRevealAccount) {
+            profileRepo.addAccountLink(qb);
+        }
+
+        const profile = await qb.getOne();
 
         if (!profile) {
             return reply.code(404).send();
         }
 
-        reply.header('Cache-control', 'public, max-age=60');
+        if (canRevealAccount) {
+            profileRepo.flattenAccountLink([profile]);
+        }
+
+        // response varies by `Authorization` when the account association is included,
+        // thus it must not be stored in a shared cache
+        reply.header('Cache-control', `${canRevealAccount ? 'private' : 'public'}, max-age=60`);
         return reply.code(200).send(profile);
     });
 
@@ -95,6 +116,10 @@ export default fp(async (server, opts) => {
                 print(sc2_profile_uri(2, 78294784))
                 \`\`\`
                 - [in JavaScript (browser compatible)](https://github.com/SC2-Arcade-Watcher/website/blob/d910a7a3ace7674e2beb38ac3f0f7b4f6dc95d49/src/starc-api/starc.ts#L564-L579)
+
+                ---
+
+                The \`bnetAccountId\` field, which tells the Battle.net account a profile belongs to, requires elevated privileges - it's omitted entirely otherwise. Only associations which have been verified through Blizzard API are taken into account, thus \`null\` denotes a profile without a verified association.
             `,
             params: {
                 type: 'object',
@@ -110,7 +135,13 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
-        const profile = await server.conn.getRepository(S2Profile)
+        const profileRepo = server.conn.getCustomRepository(S2ProfileRepository);
+        const canRevealAccount = await server.accessManager.isAuthorizedAny({
+            userAccount: request.userAccount,
+            kinds: [AccountPrivileges.Moderator, AccountPrivileges.DataHoarder],
+        });
+
+        const qb = profileRepo
             .createQueryBuilder('profile')
             .select([
                 'profile.regionId',
@@ -128,14 +159,25 @@ export default fp(async (server, opts) => {
                 profileGameId: request.params.profileGameId,
             })
             .limit(1)
-            .getOne()
         ;
+
+        if (canRevealAccount) {
+            profileRepo.addAccountLink(qb);
+        }
+
+        const profile = await qb.getOne();
 
         if (!profile) {
             return reply.code(404).send();
         }
 
-        reply.header('Cache-control', 'public, max-age=60');
+        if (canRevealAccount) {
+            profileRepo.flattenAccountLink([profile]);
+        }
+
+        // response varies by `Authorization` when the account association is included,
+        // thus it must not be stored in a shared cache
+        reply.header('Cache-control', `${canRevealAccount ? 'private' : 'public'}, max-age=60`);
         return reply.code(200).send(profile);
     });
 });
