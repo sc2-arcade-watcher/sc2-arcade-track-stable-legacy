@@ -282,21 +282,34 @@ export class BattleProfileUpdater {
         // so gotta check the code when upgrading lib or fork it
         // @ts-expect-error - size prop is missing in typings
         let tpSize: number = this.trackedProfiles.size;
-        while (tpSize > (this.cacheMaxSize * 0.8)) {
+        // an entry which cannot be evicted is bumped to the back of the LRU, so that `first` keeps
+        // advancing onto the next candidate - the attempt counter caps a full pass over the cache,
+        // otherwise a fully referenced cache would spin here indefinitely
+        let evictAttempts = tpSize;
+        let skippedCached = 0;
+        let skippedEvent = 0;
+        while (tpSize > (this.cacheMaxSize * 0.8) && evictAttempts-- > 0) {
             // @ts-expect-error - size prop is missing in typings
             tpSize = this.trackedProfiles.size;
             // @ts-expect-error - first prop is missing in typings
             const item: { key: string } = this.trackedProfiles.first;
+            // `get` marks the entry as most recently used, which moves it off `first`
+            const tProfile = this.trackedProfiles.get(item.key);
             if (this.cachedProfiles.has(item.key)) {
-                logger.error(`cannot clear trackedProfiles[${item.key}] - referenced in cachedProfiles size=${tpSize}`);
+                ++skippedCached;
                 continue;
             }
-            if (this.trackedProfiles.get(item.key)._cacheSyncOnDoneEvent || this.trackedProfiles.get(item.key)._dataLoadOnDoneEvent) {
-                logger.error(`cannot clear trackedProfiles[${item.key}] - referenced event size=${tpSize}`);
+            if (tProfile._cacheSyncOnDoneEvent || tProfile._dataLoadOnDoneEvent) {
+                ++skippedEvent;
                 continue;
             }
             this.trackedProfiles.delete(item.key);
             // logger.debug(`evicted trackedProfiles[${item.key}] size=${tpSize}`);
+        }
+        if (skippedCached > 0 || skippedEvent > 0) {
+            logger.warn(
+                `cannot clear trackedProfiles - referenced in cachedProfiles=${skippedCached} referenced event=${skippedEvent} size=${tpSize}`
+            );
         }
 
         this._cacheFlushDoneEvent = void 0;

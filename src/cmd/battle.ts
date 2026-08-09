@@ -34,9 +34,9 @@ program.command('battle:sync-account')
             .select(['id'])
         ;
 
-        qb.orderBy('lobby.id', cmd.desc ? 'DESC' : 'ASC');
+        qb.orderBy('bnAccount.id', cmd.desc ? 'DESC' : 'ASC');
 
-        if (cmd.id.length) {
+        if (cmd.accountId.length) {
             qb.andWhere(`bnAccount.id IN (:accountId)`, { accountId: cmd.accountId as Number[] } );
         }
         else if (cmd.olderThan) {
