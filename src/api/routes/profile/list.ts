@@ -1,7 +1,7 @@
 import fp from 'fastify-plugin';
 import { parseProfileHandle } from '../../../bnet/common';
 import { stripIndents } from 'common-tags';
-import { AccountPrivileges } from '../../../entity/AppAccount';
+import { BnetAccountLinkPrivileges } from '../../plugins/accessManager';
 import { S2ProfileRepository } from '../../../repository/S2ProfileRepository';
 
 function swapEndianess(input: number | string) {
@@ -138,7 +138,7 @@ export default fp(async (server, opts) => {
 
         const canRevealAccount = await server.accessManager.isAuthorizedAny({
             userAccount: request.userAccount,
-            kinds: [AccountPrivileges.Moderator, AccountPrivileges.DataHoarder],
+            kinds: BnetAccountLinkPrivileges,
         });
         if (canRevealAccount) {
             profileRepo.addAccountLink(qb);

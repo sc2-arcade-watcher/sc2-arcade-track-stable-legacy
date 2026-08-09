@@ -1,6 +1,6 @@
 import fp from 'fastify-plugin';
 import { stripIndents } from 'common-tags';
-import { AccountPrivileges } from '../../../entity/AppAccount';
+import { BnetAccountLinkPrivileges } from '../../plugins/accessManager';
 import { S2ProfileRepository } from '../../../repository/S2ProfileRepository';
 
 export default fp(async (server, opts) => {
@@ -34,7 +34,7 @@ export default fp(async (server, opts) => {
         const profileRepo = server.conn.getCustomRepository(S2ProfileRepository);
         const canRevealAccount = await server.accessManager.isAuthorizedAny({
             userAccount: request.userAccount,
-            kinds: [AccountPrivileges.Moderator, AccountPrivileges.DataHoarder],
+            kinds: BnetAccountLinkPrivileges,
         });
 
         const qb = profileRepo
@@ -138,7 +138,7 @@ export default fp(async (server, opts) => {
         const profileRepo = server.conn.getCustomRepository(S2ProfileRepository);
         const canRevealAccount = await server.accessManager.isAuthorizedAny({
             userAccount: request.userAccount,
-            kinds: [AccountPrivileges.Moderator, AccountPrivileges.DataHoarder],
+            kinds: BnetAccountLinkPrivileges,
         });
 
         const qb = profileRepo

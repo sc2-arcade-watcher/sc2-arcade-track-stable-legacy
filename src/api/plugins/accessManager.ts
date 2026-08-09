@@ -29,6 +29,14 @@ export enum ProfileAccessAttributes {
     PrivateMapList,
 }
 
+/**
+ * privileges which permit learning the Battle.net account a profile belongs to
+ */
+export const BnetAccountLinkPrivileges = [
+    AccountPrivileges.Moderator,
+    AccountPrivileges.DataHoarder,
+];
+
 export type IAccessManager = {
     init(): Promise<void>;
     isAuthorized(params: { userAccount: AppAccount, kind: AccountPrivileges }): Promise<boolean>;

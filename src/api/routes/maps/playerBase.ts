@@ -1,9 +1,11 @@
 import fp from 'fastify-plugin';
+import { stripIndents } from 'common-tags';
 import { GameRegion } from '../../../common';
 import { S2Map } from '../../../entity/S2Map';
-import { MapAccessAttributes } from '../../plugins/accessManager';
+import { MapAccessAttributes, BnetAccountLinkPrivileges } from '../../plugins/accessManager';
 import { S2StatsPlayerMap } from '../../../entity/S2StatsPlayerMap';
 import { S2Profile } from '../../../entity/S2Profile';
+import { S2ProfileRepository } from '../../../repository/S2ProfileRepository';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -12,6 +14,11 @@ export default fp(async (server, opts) => {
     }>('/maps/:regionId/:mapId/player-base', {
         schema: {
             tags: ['Maps'],
+            description: stripIndents`
+                The \`bnetAccountId\` field on each \`profile\`, which tells the Battle.net account it belongs to, requires elevated privileges - it's omitted entirely otherwise. Only associations which have been verified through Blizzard API are taken into account, thus \`null\` denotes a profile without a verified association.
+            `,
+            // TODO: querystring below isn't a valid JSON schema - it's missing the `type` and
+            // `properties` wrapper, so none of these parameters are actually validated or coerced
             params: {
                 type: 'object',
                 required: ['regionId', 'mapId'],
@@ -85,6 +92,11 @@ export default fp(async (server, opts) => {
             return reply.code(403).send();
         }
 
+        const canRevealAccount = await server.accessManager.isAuthorizedAny({
+            userAccount: request.userAccount,
+            kinds: BnetAccountLinkPrivileges,
+        });
+
         let orderByKey: string[] = [];
         switch (request.query.orderBy) {
             case 'name': {
@@ -149,6 +161,12 @@ export default fp(async (server, opts) => {
             })
         ;
 
+        const profileRepo = server.conn.getCustomRepository(S2ProfileRepository);
+        if (canRevealAccount) {
+            // maps onto the `profile` alias joined above, thus it has to come after it
+            profileRepo.addAccountLink(qb);
+        }
+
         if (request.query.name !== void 0 && request.query.name.trim().length) {
             const nameQuery = (request.query.name as string).replace(/([\%\?])/g, '\\$1');
             if (nameQuery.indexOf('#') > 0) {
@@ -182,6 +200,9 @@ export default fp(async (server, opts) => {
 
         reply.header('Cache-control', 'private, max-age=60');
         const results = await qb.getRawAndEntities();
+        if (canRevealAccount) {
+            profileRepo.flattenAccountLink(results.entities.map(x => x.profile));
+        }
         return reply.code(200).sendWithCursorPagination(results, pQuery);
     });
 });
