@@ -23,7 +23,7 @@ import { AppStorageRepository } from '../repository/AppStorageRepository';
 import { profileHandle } from './common';
 
 // can actually be more, due to game pauses
-const battleMatchMaxSecs = 3600 * 9;
+export const battleMatchMaxSecs = 3600 * 9;
 
 type BattlePartialS2Lobby = Pick<S2GameLobby,
     'id' |
@@ -66,6 +66,27 @@ interface BattleTrackedPlayer extends BattleTrackedPlayerMHStatus {
         to: Date;
         matches: S2ProfileMatch[];
     } | null;
+}
+
+/**
+ * per-player account of what `findLobbyCandidates` saw, which is what distinguishes a player who
+ * genuinely has no match on the map from one whose match history was never synced, or one being
+ * skipped entirely due to Battle.net API error backoff
+ *
+ * the date fields are typed as strings on purpose: they originate from a `deepCopy` of the tracked
+ * player, which is a JSON round-trip, so they are ISO strings by the time they get here despite
+ * `BattleTrackedPlayerMHStatus` declaring them as `Date`. They serialize identically, but calling any
+ * `Date` method on them would throw
+ */
+export interface BattleLobbyCandidatePlayerStatus {
+    matchHistoryUpdatedAt: string | null;
+    lastMatchAt: string | null;
+    battleAPIErrorLast: string | null;
+    battleAPIErrorCounter: number;
+    /** candidate matches this player contributed, after the `considerMatched` filter */
+    candidateCount: number;
+    /** excluded from the evaluation entirely, which makes a complete candidate set unreachable */
+    skipped: boolean;
 }
 
 export interface BattleCompletedLobbyPayload {
@@ -280,6 +301,8 @@ export class BattleMatchTracker {
         const matchDateThreshold = opts?.dateThreshold ?? addSeconds(lobbyInfo.closedAt, battleMatchMaxSecs);
         /** @var Map<time: number, counter: players[]> */
         const allCandidates = new Map<number, S2ProfileMatch[]>();
+        /** @var Map<localProfileId, why this player did or didn't contribute candidates> */
+        const playerStatus = new Map<number, BattleLobbyCandidatePlayerStatus>();
 
         const tpUpdateDate = await Promise.all(lobbyPlayers.map(async localProfileId => {
             const profParams: ProfileLocalParams = { regionId: lobbyInfo.regionId, localProfileId: localProfileId };
@@ -313,7 +336,22 @@ export class BattleMatchTracker {
                 pr.matches = pr.matches.filter(x => !x.lobbyMatchProfile);
             }
 
-            if (pr.p.battleAPIErrorLast !== null && (pr.p.matchHistoryUpdatedAt === null || pr.p.matchHistoryUpdatedAt < matchDateThreshold)) continue;
+            // TODO: `pr.p` comes from `deepCopy`, which is a JSON round-trip - its date fields are strings
+            // by the time they get here, so the `< matchDateThreshold` comparison below always evaluates
+            // false and this reduces to `matchHistoryUpdatedAt === null`
+            const isSkipped = pr.p.battleAPIErrorLast !== null && (pr.p.matchHistoryUpdatedAt === null || pr.p.matchHistoryUpdatedAt < matchDateThreshold);
+            playerStatus.set(localProfileId, {
+                // cast rather than convert: these are already ISO strings at runtime, the `Date` on the
+                // source type is what's inaccurate - see BattleLobbyCandidatePlayerStatus
+                matchHistoryUpdatedAt: pr.p.matchHistoryUpdatedAt as any as string | null,
+                lastMatchAt: pr.p.lastMatchAt as any as string | null,
+                battleAPIErrorLast: pr.p.battleAPIErrorLast as any as string | null,
+                battleAPIErrorCounter: pr.p.battleAPIErrorCounter,
+                candidateCount: isSkipped ? 0 : (pr.matches?.length ?? 0),
+                skipped: isSkipped,
+            });
+
+            if (isSkipped) continue;
 
             if (!pr.matches || pr.matches.length <= 0) {
                 if (opts?.dontQuitEarly) continue;
@@ -352,6 +390,7 @@ export class BattleMatchTracker {
             allCandidates,
             validCandidates: validCandidateKeys,
             finalCandidate: firstCandidateTimeKey ? allCandidates.get(firstCandidateTimeKey) : null,
+            playerStatus,
         };
     }
 
@@ -586,6 +625,41 @@ export class BattleMatchTracker {
         return results;
     }
 
+    /**
+     * structural validation of a lobby loaded through `loadLobbyInfo` - returns the reason it cannot be
+     * matched, or `null` when it's fit for evaluation
+     *
+     * kept free of side effects so the outcome can be previewed without recording it
+     *
+     * `findLobbyCandidates` does not call this, but it does assume the same preconditions hold - it
+     * dereferences the profile of every human slot and takes `closedAt` as a date, so it throws on a
+     * lobby this would have rejected. Anything evaluating a lobby outside `addLobby` should check first
+     */
+    static checkLobbyEligibility(lobItem: S2GameLobby): S2LobbyMatchResult | null {
+        const humanSlots = lobItem.slots.filter(x => x.kind === S2GameLobbySlotKind.Human);
+
+        if (lobItem.status !== GameLobbyStatus.Started) {
+            return S2LobbyMatchResult.DidNotStart;
+        }
+        if (!lobItem.map) {
+            return S2LobbyMatchResult.MapInfoMissing;
+        }
+        if (humanSlots.length !== lobItem.slotsHumansTaken) {
+            return S2LobbyMatchResult.HumanSlotCountMissmatch;
+        }
+        if (humanSlots.find(x => !x.profile)) {
+            return S2LobbyMatchResult.HumanSlotProfileMissing;
+        }
+        if ((new Set(humanSlots.map(x => x.profile.localProfileId))).size !== humanSlots.length) {
+            return S2LobbyMatchResult.HumanSlotDataCorrupted;
+        }
+        if (humanSlots.length === 0) {
+            return S2LobbyMatchResult.SlotsDataMissing;
+        }
+
+        return null;
+    }
+
     async addLobby(lobbyId: number | number[]) {
         const results = await this.loadLobbyInfo(lobbyId);
 
@@ -596,6 +670,9 @@ export class BattleMatchTracker {
             if (lobItem.closedAt === null) {
                 throw new Error(`lobby ${lobItem.globalId} not yet closed`);
             }
+            // TODO: `lobItem.match` is only guaranteed to exist on the first condition - the `reevaluate`
+            // query in `battle:sync-lobby` drops the `lobMatch.lobbyId IS NULL` filter, so an unmatched
+            // lobby reaches here with `match === null` and the two branches below throw
             if (
                 (this.options.reevaluate === false && lobItem.match) ||
                 (this.options.reevaluate === 'failed-only' && lobItem.match.result === S2LobbyMatchResult.Success) ||
@@ -617,28 +694,9 @@ export class BattleMatchTracker {
                 matchExists: lobItem.match !== null,
             };
 
-            if (lobItem.status !== GameLobbyStatus.Started) {
-                await this.completeLobbyAsFailed(lobbyInfo, S2LobbyMatchResult.DidNotStart);
-                continue;
-            }
-            if (!lobItem.map) {
-                await this.completeLobbyAsFailed(lobbyInfo, S2LobbyMatchResult.MapInfoMissing);
-                continue;
-            }
-            if (humanSlots.length !== lobbyInfo.slotsHumansTaken) {
-                await this.completeLobbyAsFailed(lobbyInfo, S2LobbyMatchResult.HumanSlotCountMissmatch);
-                continue;
-            }
-            if (humanSlots.find(x => !x.profile)) {
-                await this.completeLobbyAsFailed(lobbyInfo, S2LobbyMatchResult.HumanSlotProfileMissing);
-                continue;
-            }
-            if ((new Set(humanSlots.map(x => x.profile.localProfileId))).size !== humanSlots.length) {
-                await this.completeLobbyAsFailed(lobbyInfo, S2LobbyMatchResult.HumanSlotDataCorrupted);
-                continue;
-            }
-            if (humanSlots.length === 0) {
-                await this.completeLobbyAsFailed(lobbyInfo, S2LobbyMatchResult.SlotsDataMissing);
+            const ineligibleReason = BattleMatchTracker.checkLobbyEligibility(lobItem);
+            if (ineligibleReason !== null) {
+                await this.completeLobbyAsFailed(lobbyInfo, ineligibleReason);
                 continue;
             }
 

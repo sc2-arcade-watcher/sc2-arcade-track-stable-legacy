@@ -37,6 +37,18 @@ export const BnetAccountLinkPrivileges = [
     AccountPrivileges.DataHoarder,
 ];
 
+/**
+ * privileges which permit inspecting how player match history correlates with game lobbies - including
+ * participants of games which were never publicly listed, thus have no lobby to attribute them to
+ *
+ * deliberately kept apart from `BnetAccountLinkPrivileges` despite holding the same members today - the
+ * two authorize different disclosures and should be free to diverge
+ */
+export const MatchTrackingPrivileges = [
+    AccountPrivileges.Moderator,
+    AccountPrivileges.DataHoarder,
+];
+
 export type IAccessManager = {
     init(): Promise<void>;
     isAuthorized(params: { userAccount: AppAccount, kind: AccountPrivileges }): Promise<boolean>;
