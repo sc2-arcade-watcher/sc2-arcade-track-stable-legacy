@@ -1,7 +1,9 @@
 import fp from 'fastify-plugin';
 import { S2ProfileMatch } from '../../../entity/S2ProfileMatch';
 import { S2Map } from '../../../entity/S2Map';
-import { ProfileAccessAttributes } from '../../plugins/accessManager';
+import { ProfileAccessAttributes, MatchHistoryMaxAgeDays } from '../../plugins/accessManager';
+import { AccountPrivileges } from '../../../entity/AppAccount';
+import { subDays } from 'date-fns';
 import { localProfileId, GameLocale, GameLocaleFlag, GameLocaleType } from '../../../common';
 import { PlayerProfileParams } from '../../../bnet/common';
 import { S2ProfileMatchMapName } from '../../../entity/S2ProfileMatchMapName';
@@ -86,6 +88,16 @@ export default fp(async (server, opts) => {
                 localProfileId: localProfileId(profileParams),
             })
         ;
+
+        const isHistoryUnrestricted = await server.accessManager.isAuthorized({
+            userAccount: request?.userAccount,
+            kind: AccountPrivileges.Overseer,
+        });
+        if (!isHistoryUnrestricted) {
+            qb.andWhere('profMatch.date >= :minDate', {
+                minDate: subDays(Date.now(), !!(request?.userAccount) ? MatchHistoryMaxAgeDays.authenticated : MatchHistoryMaxAgeDays.anonymous),
+            });
+        }
 
         qb.limit(pQuery.fetchLimit);
         pQuery.applyQuery(qb, request.query.orderDirection!.toUpperCase());

@@ -29,6 +29,10 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
+        if (!request.userAccount) {
+            return reply.code(401).send();
+        }
+
         // TODO: pagination
         const qb = server.conn.getRepository(S2MapHeader)
             .createQueryBuilder('mapHead')

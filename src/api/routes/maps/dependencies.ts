@@ -35,6 +35,10 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
+        if (!request.userAccount) {
+            return reply.code(401).send();
+        }
+
         const rcode = GameRegion[request.params.regionId];
         if (!rcode) {
             return reply.code(400).send();

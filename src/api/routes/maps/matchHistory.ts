@@ -2,6 +2,9 @@ import fp from 'fastify-plugin';
 import { S2ProfileMatch } from '../../../entity/S2ProfileMatch';
 import { S2Profile } from '../../../entity/S2Profile';
 import { S2LobbyMatch } from '../../../entity/S2LobbyMatch';
+import { AccountPrivileges } from '../../../entity/AppAccount';
+import { MatchHistoryMaxAgeDays } from '../../plugins/accessManager';
+import { subDays } from 'date-fns';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -11,8 +14,8 @@ export default fp(async (server, opts) => {
         // TODO: this endpoint has no authorization of any kind, yet querying it with an exact `date`
         // discloses the full set of players who took part in a game at that instant - including games
         // which were never publicly listed and thus have no lobby attributing them to anyone. Every
-        // other route reaching profile-adjacent data gates it; consider whether this one should too,
-        // and whether `Cache-control: public` below is appropriate if so.
+        // other route reaching profile-adjacent data gates it; consider whether this one should too.
+        // (reach is bounded by `MatchHistoryMaxAgeDays`, which narrows but does not close this)
         schema: {
             tags: ['Maps'],
             params: {
@@ -133,10 +136,21 @@ export default fp(async (server, opts) => {
             qb.andWhere('profMatch.date = :date', { date: mDate });
         }
 
+        const isHistoryUnrestricted = await server.accessManager.isAuthorized({
+            userAccount: request?.userAccount,
+            kind: AccountPrivileges.Overseer,
+        });
+        if (!isHistoryUnrestricted) {
+            qb.andWhere('profMatch.date >= :minDate', {
+                minDate: subDays(Date.now(), !!(request?.userAccount) ? MatchHistoryMaxAgeDays.authenticated : MatchHistoryMaxAgeDays.anonymous),
+            });
+        }
+
         qb.limit(pQuery.fetchLimit);
         pQuery.applyQuery(qb, request.query.orderDirection!.toUpperCase());
 
-        reply.header('Cache-control', 'public, s-maxage=60');
+        // results vary with the requester's privileges - must not be served from a shared cache
+        reply.header('Cache-control', 'private, max-age=60');
         const results = await qb.getRawAndEntities();
         return reply.code(200).sendWithCursorPagination(results, pQuery);
     });

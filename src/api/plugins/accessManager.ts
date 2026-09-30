@@ -49,6 +49,14 @@ export const MatchTrackingPrivileges = [
     AccountPrivileges.DataHoarder,
 ];
 
+/**
+ * how far back (in days) match history listings reach - lifted entirely for `Overseer`
+ */
+export const MatchHistoryMaxAgeDays = {
+    anonymous: 30,
+    authenticated: 45,
+};
+
 export type IAccessManager = {
     init(): Promise<void>;
     isAuthorized(params: { userAccount: AppAccount, kind: AccountPrivileges }): Promise<boolean>;

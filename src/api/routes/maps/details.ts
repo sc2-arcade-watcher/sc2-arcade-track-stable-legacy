@@ -48,6 +48,10 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
+        if (!request.userAccount) {
+            return reply.code(401).send();
+        }
+
         const map = await server.conn.getRepository(S2Map)
             .createQueryBuilder('map')
             .innerJoinAndSelect('map.currentVersion', 'mapHead')
