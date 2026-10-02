@@ -57,6 +57,14 @@ export const MatchHistoryMaxAgeDays = {
     authenticated: 45,
 };
 
+/**
+ * age (in days) from which a single lobby, or its match result, is withheld - lifted entirely for `Overseer`
+ */
+export const LobbyMaxAgeDays = {
+    anonymous: 45,
+    authenticated: 90,
+};
+
 export type IAccessManager = {
     init(): Promise<void>;
     isAuthorized(params: { userAccount: AppAccount, kind: AccountPrivileges }): Promise<boolean>;

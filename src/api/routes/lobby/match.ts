@@ -6,6 +6,7 @@ import { S2ProfileMatch } from '../../../entity/S2ProfileMatch';
 import { S2Profile } from '../../../entity/S2Profile';
 import { AccountPrivileges } from '@app/entity/AppAccount';
 import { differenceInDays } from 'date-fns';
+import { LobbyMaxAgeDays } from '../../plugins/accessManager';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -77,7 +78,7 @@ export default fp(async (server, opts) => {
         }
 
         if (
-            differenceInDays(Date.now(), result.completedAt) >= (!!(request?.userAccount) ? 45 : 90)
+            differenceInDays(Date.now(), result.completedAt) >= (!!(request?.userAccount) ? LobbyMaxAgeDays.authenticated : LobbyMaxAgeDays.anonymous)
         ) {
             const isAuthorized = await server.accessManager.isAuthorized({
                 userAccount: request?.userAccount,

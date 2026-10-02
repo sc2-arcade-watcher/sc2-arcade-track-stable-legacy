@@ -3,6 +3,7 @@ import { S2GameLobbyRepository } from '../../../repository/S2GameLobbyRepository
 import { GameLobbyStatus } from '../../../common';
 import { AccountPrivileges } from '@app/entity/AppAccount';
 import { differenceInDays, differenceInHours } from 'date-fns';
+import { LobbyMaxAgeDays } from '../../plugins/accessManager';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -126,7 +127,7 @@ export default fp(async (server, opts) => {
         }
 
         if (
-            differenceInDays(Date.now(), result.createdAt) >= (!!(request?.userAccount) ? 45 : 90)
+            differenceInDays(Date.now(), result.createdAt) >= (!!(request?.userAccount) ? LobbyMaxAgeDays.authenticated : LobbyMaxAgeDays.anonymous)
         ) {
             const isAuthorized = await server.accessManager.isAuthorized({
                 userAccount: request?.userAccount,
@@ -138,7 +139,8 @@ export default fp(async (server, opts) => {
         }
 
         if (result.status !== GameLobbyStatus.Open) {
-            reply.header('Cache-control', 'public, maxage=10, s-maxage=30');
+            // availability varies with the requester (age gate above) - must not be served from a shared cache
+            reply.header('Cache-control', 'private, max-age=10');
         }
 
         return reply.type('application/json').send(result);
