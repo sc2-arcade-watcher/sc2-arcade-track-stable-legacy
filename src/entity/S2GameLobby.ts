@@ -8,6 +8,7 @@ import { GameRegion, GameLobbyStatus } from '../common';
 import { S2LobbyMatch } from './S2LobbyMatch';
 import { S2GameLobbyMap } from './S2GameLobbyMap';
 
+// TODO: production table is InnoDB (`SHOW CREATE TABLE`, 2026-10-02) - the declared engine is out of sync
 @Entity({
     engine: 'ROCKSDB',
 })
@@ -31,6 +32,7 @@ export class S2GameLobby {
     @Column({
         precision: 3,
     })
+    @Index('created_at_idx')
     createdAt: Date;
 
     @Column({
