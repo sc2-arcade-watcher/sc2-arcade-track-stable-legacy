@@ -8,7 +8,6 @@ import fastifyCors from 'fastify-cors';
 import { setupFileLogger, logger } from '../logger';
 import { execAsync, systemdNotifyReady, setupProcessTerminator } from '../helpers';
 import { MapResolver } from '../map/mapResolver';
-import { AccountPrivileges } from '../entity/AppAccount';
 
 const server = fastify({
     logger: false,
@@ -56,16 +55,10 @@ server.register(fastifyRateLimit, {
         return false;
     },
 
-    max: (req, key) => {
-        let m = Number(process.env.STARC_WEBAPI_RATE_LIMIT_MAX || 100);
-        if (req.userAccount && (req.userAccount.privileges & AccountPrivileges.SuperAdmin) !== 0) {
-            m *= 10;
-        }
-        if (req.userAccount && (req.userAccount.privileges & AccountPrivileges.Overseer) !== 0) {
-            m *= 5;
-        }
-        return m;
-    },
+    // uniform for everyone - the limiter runs at `onRequest`, ahead of the auth `preHandler`, so it cannot
+    // tell who is calling (privileged multipliers which used to be here never took effect); keyed per IP
+    // https://github.com/fastify/fastify-rate-limit/tree/v4.0.2#options
+    max: Number(process.env.STARC_WEBAPI_RATE_LIMIT_MAX || 100),
 
     timeWindow: Number(process.env.STARC_WEBAPI_RATE_LIMIT_TIME_WINDOW_SEC || (40 * 1)) * 1000,
 });
