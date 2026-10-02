@@ -289,7 +289,7 @@ class AccessManager implements IAccessManager {
         const kinds = Array.isArray(kind) ? kind : [kind];
         for (const currKind of kinds) {
             if (typeof crestrict !== 'undefined') {
-                results.push(APIAccessActionPolicy.Allow ? true : false);
+                results.push(crestrict === APIAccessActionPolicy.Allow ? true : false);
                 continue;
             }
 
