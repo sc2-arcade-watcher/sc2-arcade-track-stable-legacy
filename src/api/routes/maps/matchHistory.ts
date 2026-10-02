@@ -5,6 +5,7 @@ import { S2LobbyMatch } from '../../../entity/S2LobbyMatch';
 import { AccountPrivileges } from '../../../entity/AppAccount';
 import { MatchHistoryMaxAgeDays } from '../../plugins/accessManager';
 import { subDays } from 'date-fns';
+import { logger } from '../../../logger';
 
 export default fp(async (server, opts) => {
     server.get<{
@@ -121,18 +122,14 @@ export default fp(async (server, opts) => {
             }
         }
 
-        // TODO: leftover debug logging, running on every request in production. The second call is also
-        // reached before the validity check below - `toISOString()` throws RangeError on an unparseable
-        // `date`, so a malformed value yields a 500 rather than the 400 that was intended.
         if (request.query.date) {
-            console.log(request.query);
             const mDate = new Date(
                 !isNaN(Number(request.query.date)) ? Number(request.query.date) * 1000 : request.query.date
             );
-            console.log(mDate.toISOString(), mDate.toUTCString(), mDate.getTime() / 1000);
             if (isNaN(mDate.getTime())) {
                 return reply.code(400).send();
             }
+            logger.debug(`match-history date filter`, request.query.date, mDate.toISOString());
             qb.andWhere('profMatch.date = :date', { date: mDate });
         }
 
