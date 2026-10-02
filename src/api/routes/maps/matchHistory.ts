@@ -3,7 +3,7 @@ import { S2ProfileMatch } from '../../../entity/S2ProfileMatch';
 import { S2Profile } from '../../../entity/S2Profile';
 import { S2LobbyMatch } from '../../../entity/S2LobbyMatch';
 import { AccountPrivileges } from '../../../entity/AppAccount';
-import { MatchHistoryMaxAgeDays } from '../../plugins/accessManager';
+import { MatchHistoryMaxAgeDays, MatchTrackingPrivileges } from '../../plugins/accessManager';
 import { subDays } from 'date-fns';
 import { logger } from '../../../logger';
 
@@ -12,11 +12,10 @@ export default fp(async (server, opts) => {
         Querystring: any,
         Params: any,
     }>('/maps/:regionId/:mapId/match-history', {
-        // TODO: this endpoint has no authorization of any kind, yet querying it with an exact `date`
-        // discloses the full set of players who took part in a game at that instant - including games
-        // which were never publicly listed and thus have no lobby attributing them to anyone. Every
-        // other route reaching profile-adjacent data gates it; consider whether this one should too.
-        // (reach is bounded by `MatchHistoryMaxAgeDays`, which narrows but does not close this)
+        // TODO: rosters of games which were never publicly listed remain inferable - an exact `date` is gated
+        // behind `MatchTrackingPrivileges`, but paging through date-ordered rows and grouping identical
+        // timestamps reconstructs the same, within `MatchHistoryMaxAgeDays`. Closing it means coarsening
+        // or dropping `date` on rows not attributed to a lobby, for non-privileged callers.
         schema: {
             tags: ['Maps'],
             params: {
@@ -123,6 +122,15 @@ export default fp(async (server, opts) => {
         }
 
         if (request.query.date) {
+            // an exact instant yields the roster of a single game - the same inference `participants` gates
+            const canCorrelate = await server.accessManager.isAuthorizedAny({
+                userAccount: request.userAccount,
+                kinds: MatchTrackingPrivileges,
+            });
+            if (!canCorrelate) {
+                return reply.code(403).send();
+            }
+
             const mDate = new Date(
                 !isNaN(Number(request.query.date)) ? Number(request.query.date) * 1000 : request.query.date
             );
