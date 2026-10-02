@@ -47,14 +47,18 @@ A dash (–) means the same as logged in: the privilege adds nothing there.
 | `bnetAccountId` field on profiles; `?bnetAccountId=` filter | omitted / 403 | omitted / 403 | – | – | **yes** |
 | `…/matches/:date/participants`, `/lobbies/…/match/candidates`, `/maps/…/match-history?date=` | 403 | 403 | – | – | **yes** |
 | Match history reach (`/profiles/…/matches`, `/maps/…/match-history`) | 30 days | 45 days | **unlimited** | – | unlimited |
-| Lobby reach (`/lobbies/:r/:b/:rec`, `…/match`) | 45 days | 90 days | **unlimited** | – | unlimited |
-| `/lobbies/active` `includeSlotsJoinInfo`, `includeJoinHistory`, `recentlyClosedThreshold` | 403 | 403 | **yes** | – | yes |
+| Lobby reach (`/lobbies/history`, `/lobbies/:r/:b/:rec`, `…/match`) | 45 days | 90 days | **unlimited** | – | unlimited |
+| Join trails: `/lobbies/active` `includeSlotsJoinInfo`, `includeJoinHistory`, `recentlyClosedThreshold`; `/lobbies/history` `includeSlotsJoinInfo` | 403 | 403 | **yes** | – | yes |
 | Page size cap (`?limit=`) | 100 (player-base 300) | 100 (player-base 500) | – | – | **10000** |
 | Rate limit | 100 / 40 s per IP | same | same | same | same |
 
 The reach limits live in `MatchHistoryMaxAgeDays` and `LobbyMaxAgeDays` in
 `src/api/plugins/accessManager.ts`. A row older than the limit is filtered out of lists; a single
 lobby or match older than the limit returns 403.
+
+`/lobbies/history` applies the lobby limit to `created_at` exactly. Lobby ids don't follow creation order, so
+it bounds the id by the exact `MIN(id)` inside the window (via `created_at_idx`, cached for an hour) and
+then filters on `created_at` itself. The index comes from `migrations/2026-10-02-lobby.sql`.
 
 The rate limit cannot vary by account: fastify-rate-limit runs at `onRequest`, before the auth
 `preHandler`, and is keyed per IP. Raise `STARC_WEBAPI_RATE_LIMIT_MAX` or whitelist an IP instead.
@@ -87,8 +91,6 @@ within the last 4 years.
 
 ## Known gaps
 
-- **`/lobbies/history` has no age limit**, and with `includeMatchResult` or
-  `includeSlotsProfile` it bypasses the lobby reach limit above.
 - **`/maps/…/match-history` still exposes rosters of unlisted games** within its window. An exact
   `?date=` is gated, but paging through date-ordered rows and grouping identical timestamps
   reconstructs the same.

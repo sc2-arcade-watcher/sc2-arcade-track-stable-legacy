@@ -6,7 +6,10 @@ import { S2GameLobbyMap } from '../../../entity/S2GameLobbyMap';
 import { S2GameLobbySlot } from '../../../entity/S2GameLobbySlot';
 import { parseProfileHandle } from '../../../bnet/common';
 import { S2Profile } from '../../../entity/S2Profile';
-import { ProfileAccessAttributes } from '../../plugins/accessManager';
+import { ProfileAccessAttributes, LobbyMaxAgeDays } from '../../plugins/accessManager';
+import { AccountPrivileges } from '../../../entity/AppAccount';
+import { S2GameLobby } from '../../../entity/S2GameLobby';
+import { subDays } from 'date-fns';
 import { CursorPaginationQuery } from '../../plugins/cursorPagination';
 import { S2GameLobbyPlayerJoin } from '../../../entity/S2GameLobbyPlayerJoin';
 
@@ -50,10 +53,11 @@ export default fp(async (server, opts) => {
                         type: 'boolean',
                         default: false,
                     },
-                    // includeSlotsJoinInfo: {
-                    //     type: 'boolean',
-                    //     default: false,
-                    // },
+                    // declared so that it's coerced - undeclared, any value including "false" passed as truthy
+                    includeSlotsJoinInfo: {
+                        type: 'boolean',
+                        default: false,
+                    },
                     // includeJoinHistory: {
                     //     type: 'boolean',
                     //     default: false,
@@ -70,6 +74,17 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
+        // join trails - same restriction as on `/lobbies/active`
+        if (request.query.includeSlotsJoinInfo) {
+            const isRequestPermitted = await server.accessManager.isAuthorized({
+                userAccount: request.userAccount,
+                kind: AccountPrivileges.Overseer,
+            });
+            if (!isRequestPermitted) {
+                return reply.type('application/json').code(403).send();
+            }
+        }
+
         const lobbyRepo = server.conn.getCustomRepository(S2GameLobbyRepository);
         let pQuery: CursorPaginationQuery;
         let qb: orm.SelectQueryBuilder<any>;
@@ -165,6 +180,36 @@ export default fp(async (server, opts) => {
             return reply.code(400).send();
         }
 
+        // lobbies older than `LobbyMaxAgeDays` are withheld, as on the single lobby routes - lifted entirely for `Overseer`
+        const isHistoryUnrestricted = await server.accessManager.isAuthorized({
+            userAccount: request.userAccount,
+            kind: AccountPrivileges.Overseer,
+        });
+        if (!isHistoryUnrestricted) {
+            const maxAgeDays = request.userAccount ? LobbyMaxAgeDays.authenticated : LobbyMaxAgeDays.anonymous;
+            const minCreatedAt = subDays(Date.now(), maxAgeDays);
+
+            // ids don't follow `createdAt` - regions are ingested concurrently and runner feeds may arrive late - so the
+            // bound has to be the exact minimum, which scans the window through `created_at_idx`. It's cached, and a stale
+            // bound is only lower, thus still correct; `null` (empty window) matches nothing.
+            // https://github.com/typeorm/typeorm/blob/0.2.28/docs/caching.md
+            const { minLobbyId } = await lobbyRepo.createQueryBuilder('lobby')
+                .select('MIN(lobby.id)', 'minLobbyId')
+                .andWhere('lobby.createdAt >= :minCreatedAt', { minCreatedAt })
+                .cache(`lobby_history_min_id_${maxAgeDays}`, 1000 * 3600)
+                .getRawOne()
+            ;
+
+            // every branch paginates by a single key - the lobby id it holds. Bounding it lets the existing indexes skip
+            // older rows ahead of the join, which then applies the exact cutoff to stragglers above the bound.
+            const lobbyIdKey = pQuery.paginationKeys![0];
+            qb.andWhere(`${lobbyIdKey} >= :minLobbyId`, { minLobbyId });
+            if (lobbyIdKey !== 'lobby.id') {
+                qb.innerJoin(S2GameLobby, 'lobby', `lobby.id = ${lobbyIdKey}`);
+            }
+            qb.andWhere('lobby.createdAt >= :minCreatedAt', { minCreatedAt });
+        }
+
         qb.limit(pQuery.fetchLimit);
         pQuery.applyQuery(qb, request.query.orderDirection?.toUpperCase() ?? 'DESC');
         const lbIds = await qb.getRawMany();
@@ -216,6 +261,8 @@ export default fp(async (server, opts) => {
         //     lobbyRepo.addJoinHistory(qbFinal);
         // }
 
+        // availability varies with the requester (age limit above) - must not be served from a shared cache
+        reply.header('Cache-control', 'private');
         return reply.code(200).sendWithCursorPagination({
             raw: lbIds,
             entities: (await qbFinal.getRawAndEntities()).entities,
