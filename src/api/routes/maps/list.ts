@@ -217,8 +217,12 @@ export default fp(async (server, opts) => {
         }
 
         if (request.query.showPrivate) {
-            const isOverseer = (request.userAccount?.privileges & AccountPrivileges.Overseer) === AccountPrivileges.Overseer;
-            if (!canDisplayPrivate && !isOverseer) {
+            // listing private maps regardless of their authors' preferences is privacy-piercing
+            const isDataHoarder = await server.accessManager.isAuthorized({
+                userAccount: request.userAccount,
+                kind: AccountPrivileges.DataHoarder,
+            });
+            if (!canDisplayPrivate && !isDataHoarder) {
                 return reply.code(403).send({
                     message: `Private maps cannot be listed in this context.`
                 });

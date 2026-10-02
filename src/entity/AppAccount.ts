@@ -2,17 +2,29 @@ import { Entity, PrimaryGeneratedColumn, Column, OneToOne, Index, JoinColumn } f
 import { BnAccount } from './BnAccount';
 
 // TODO: move into AppAccountRole as RolePrivileges
+//
+// flags are independent - each one unlocks a single axis, see docs/api-access.md
+// retired bits - do not reuse, as rows in the database may still carry them:
+//   0x0002 - `Overseer` before 2026-01 (66575b2), afterwards `Admin` (never checked)
+//   0x0004 - `SuperModerator` (never checked)
+//   0x0008 - `Moderator` (was equivalent to `DataHoarder`)
 export enum AccountPrivileges {
+    /** The operator - passes every privilege check */
     SuperAdmin      = 1 <<  0, // 0x0001
-    Admin           = 1 <<  1, // 0x0002
 
-    SuperModerator  = 1 <<  2, // 0x0004
-    Moderator       = 1 <<  3, // 0x0008
-
-    /** Allows access to privileged/depracted endspoints/da */
+    /** Depth - data which was public, beyond the age windows applied to everyone else */
     Overseer        = 1 << 10, // 0x0400
-    /** Allows access to various game related data - archives and files, regardless of the restrictions */
+    /** Privacy-piercing - maps and profiles regardless of their owner's privacy preferences */
     DataHoarder     = 1 << 11, // 0x0800
+}
+
+/**
+ * single predicate for every privilege check - `SuperAdmin` holds all of them
+ */
+export function hasPrivilege(account: AppAccount | undefined, kind: AccountPrivileges): boolean {
+    if (!account) return false;
+    if ((account.privileges & AccountPrivileges.SuperAdmin) === AccountPrivileges.SuperAdmin) return true;
+    return (account.privileges & kind) === kind;
 }
 
 @Entity()

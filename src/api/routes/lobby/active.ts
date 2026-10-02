@@ -63,6 +63,10 @@ export default fp(async (server, opts) => {
             },
         },
     }, async (request, reply) => {
+        // TODO: this forces `includeSlotsProfile` off for every request - when it was asked for, and whenever the
+        // requester is logged in. Likely meant `&& !request.userAccount` (anonymous only); decide whether to
+        // restore it for logged-in users (then `Cache-control: public` below must become private), gate it
+        // behind a privilege, or drop the option outright.
         if (request.query.includeSlotsProfile || request?.userAccount) {
             request.query.includeSlotsProfile = false;
         }

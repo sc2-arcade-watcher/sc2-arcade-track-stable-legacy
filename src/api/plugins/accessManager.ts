@@ -2,7 +2,7 @@ import * as fs from 'fs-extra';
 import * as orm from 'typeorm';
 import { z } from 'zod';
 import fp from 'fastify-plugin';
-import { AppAccount, AccountPrivileges } from '../../entity/AppAccount';
+import { AppAccount, AccountPrivileges, hasPrivilege } from '../../entity/AppAccount';
 import { S2Map } from '../../entity/S2Map';
 import { S2Profile } from '../../entity/S2Profile';
 import { logger, logIt } from '../../logger';
@@ -31,23 +31,19 @@ export enum ProfileAccessAttributes {
 
 /**
  * privileges which permit learning the Battle.net account a profile belongs to
+ *
+ * empty - correlating players' identities is reserved to `SuperAdmin`, which passes regardless
  */
-export const BnetAccountLinkPrivileges = [
-    AccountPrivileges.Moderator,
-    AccountPrivileges.DataHoarder,
-];
+export const BnetAccountLinkPrivileges: AccountPrivileges[] = [];
 
 /**
  * privileges which permit inspecting how player match history correlates with game lobbies - including
  * participants of games which were never publicly listed, thus have no lobby to attribute them to
  *
- * deliberately kept apart from `BnetAccountLinkPrivileges` despite holding the same members today - the
- * two authorize different disclosures and should be free to diverge
+ * empty - reserved to `SuperAdmin`, likewise. deliberately kept apart from `BnetAccountLinkPrivileges`
+ * despite holding the same members today - the two authorize different disclosures and should be free to diverge
  */
-export const MatchTrackingPrivileges = [
-    AccountPrivileges.Moderator,
-    AccountPrivileges.DataHoarder,
-];
+export const MatchTrackingPrivileges: AccountPrivileges[] = [];
 
 /**
  * how far back (in days) match history listings reach - lifted entirely for `Overseer`
@@ -125,9 +121,7 @@ class AccessManager implements IAccessManager {
     }
 
     async isAuthorized(params: { userAccount?: AppAccount , kind: AccountPrivileges }): Promise<boolean> {
-        if (typeof params.userAccount === 'undefined') return false;
-
-        return (params.userAccount.privileges & params.kind) === params.kind;
+        return hasPrivilege(params.userAccount, params.kind);
     }
 
     /**
@@ -135,6 +129,11 @@ class AccessManager implements IAccessManager {
      * holds at least one out of several which are considered equivalent for a given purpose
      */
     async isAuthorizedAny(params: { userAccount?: AppAccount, kinds: AccountPrivileges[] }): Promise<boolean> {
+        // `kinds` may be empty, in which case only `SuperAdmin` passes
+        if (hasPrivilege(params.userAccount, AccountPrivileges.SuperAdmin)) {
+            return true;
+        }
+
         for (const kind of params.kinds) {
             if (await this.isAuthorized({ userAccount: params.userAccount, kind: kind })) {
                 return true;
@@ -160,6 +159,12 @@ class AccessManager implements IAccessManager {
         // if (isMapPublic && kind === MapAccessAttributes.Details) {
         //     return true;
         // }
+
+        // allow access if requesting user is privileged regardless of privacy settings - checked ahead of
+        // the author lookup below, which throws on maps of unknown authors
+        if (await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })) {
+            return Array.isArray(kind) ? kind.map(() => true) : true;
+        }
 
         const qbAuthorProfile = this.conn.getRepository(S2Profile)
             .createQueryBuilder('profile')
@@ -206,17 +211,6 @@ class AccessManager implements IAccessManager {
         const results: boolean[] = [];
         const kinds = Array.isArray(kind) ? kind : [kind];
         for (const currKind of kinds) {
-            if (
-                userAccount &&
-                (
-                    await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.Moderator }) ||
-                    await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })
-                )
-            ) {
-                results.push(true);
-                continue;
-            }
-
             // allow access to author's own content
             if (userAccount && userAccount.bnAccountId === authorBattleAccount?.id) {
                 results.push(true);
@@ -255,12 +249,7 @@ class AccessManager implements IAccessManager {
     // @ts-ignore
     async isProfileAccessGranted(kind: ProfileAccessAttributes | ProfileAccessAttributes[], profile: PlayerProfileParams, userAccount?: AppAccount): Promise<boolean | boolean[]> {
         // allow access if requesting user is privileged regardless of privacy settings
-        if (
-            userAccount && (
-                await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.Moderator }) ||
-                await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })
-            )
-        ) {
+        if (await this.isAuthorized({ userAccount: userAccount, kind: AccountPrivileges.DataHoarder })) {
             return Array.isArray(kind) ? kind.map(() => true) : true;
         }
 

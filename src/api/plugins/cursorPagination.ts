@@ -3,7 +3,7 @@ import fp from 'fastify-plugin';
 import fstatic from 'fastify-static';
 import * as orm from 'typeorm';
 import { atob, btoa } from '../../helpers';
-import { AccountPrivileges } from '../../entity/AppAccount';
+import { AccountPrivileges, hasPrivilege } from '../../entity/AppAccount';
 
 export interface CursorPaginationQuery {
     before: {[k: string]: string} | undefined;
@@ -65,10 +65,7 @@ export default fp(async (server, opts) => {
             limit = defaultLimit;
         }
         else {
-            if ((this.userAccount?.privileges & AccountPrivileges.SuperAdmin) === AccountPrivileges.SuperAdmin) {
-                limit = Math.min(10000, Math.max(limit, 1));
-            }
-            else if ((this.userAccount?.privileges & AccountPrivileges.Overseer) === AccountPrivileges.Overseer) {
+            if (hasPrivilege(this.userAccount, AccountPrivileges.SuperAdmin)) {
                 limit = Math.min(10000, Math.max(limit, 1));
             }
             else {
