@@ -1,3 +1,4 @@
+import { ActivityType } from 'discord.js';
 import { BotTask } from '../dscommon';
 import { S2GameLobby } from '../../entity/S2GameLobby';
 import { logger, logIt } from '../../logger';
@@ -24,7 +25,7 @@ export class StatusTask extends BotTask {
             await sleepUnless(10000, () => !this.client.doShutdown);
 
             if (this.customMessage.length) {
-                await this.client.user.setActivity(this.customMessage, { type: 'PLAYING' });
+                await this.client.user.setActivity({ name: this.customMessage, type: ActivityType.Playing });
                 await sleepUnless(8000, () => !this.client.doShutdown);
             }
         }
@@ -60,11 +61,14 @@ export class StatusTask extends BotTask {
             .getRawOne()
         ;
 
-        await this.client.user.setActivity([
-            `US:${result.lobbyCountUS} EU:${result.lobbyCountEU} KR:${result.lobbyCountKR} CN:${result.lobbyCountCN} [open lobbies]`,
-            `Send ".help" to learn about the bot`,
-            // `Awaiting players:\n  US:${result.playerCountUS} EU:${result.playerCountEU} KR:${result.playerCountKR} CN:${result.playerCountCN}`,
-        ].join(' — '), { type: 'WATCHING' });
+        await this.client.user.setActivity({
+            name: [
+                `US:${result.lobbyCountUS} EU:${result.lobbyCountEU} KR:${result.lobbyCountKR} CN:${result.lobbyCountCN} [open lobbies]`,
+                `Use /lobby and /sub to interact with the bot`,
+                // `Awaiting players:\n  US:${result.playerCountUS} EU:${result.playerCountEU} KR:${result.playerCountKR} CN:${result.playerCountCN}`,
+            ].join(' — '),
+            type: ActivityType.Watching,
+        });
     }
 
     protected async showNumberOfRecentGames() {
@@ -87,9 +91,12 @@ export class StatusTask extends BotTask {
             .getRawOne()
         ;
 
-        await this.client.user.setActivity([
-            `${result.totalGames} public games, ${result.totalPlayers}+ unique players, in last hour across all regions`,
-            `Visit sc2arcade.com to find more`,
-        ].join(' — '), { type: 'WATCHING' });
+        await this.client.user.setActivity({
+            name: [
+                `${result.totalGames} public games, ${result.totalPlayers}+ unique players, in last hour across all regions`,
+                `Visit sc2arcade.com to find more`,
+            ].join(' — '),
+            type: ActivityType.Watching,
+        });
     }
 }

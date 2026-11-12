@@ -1,14 +1,12 @@
-import { DsBot } from '../../bin/dsbot';
-import { GeneralCommand } from '../dscommon';
-import { CommandoMessage } from 'discord.js-commando';
+import { ChatInputCommandInteraction, GuildMember, InteractionContextType, MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { SlashCommand } from '../slash';
+import { RateLimiter } from '../throttle';
 import { S2GameLobbyRepository } from '../../repository/S2GameLobbyRepository';
-import { TextChannel, Message } from 'discord.js';
-import { GameLobbyStatus } from '../../common';
+import { GameLobbyStatus, battleMapLink } from '../../common';
 import { stripIndents } from 'common-tags';
 import { sleep } from '../../helpers';
 import { S2GameLobby } from '../../entity/S2GameLobby';
 import { S2Map } from '../../entity/S2Map';
-import { battleMapLink } from '../../common';
 
 enum LobbyQueryMethod {
     LobbyHandle,
@@ -145,32 +143,33 @@ function parseQuery(query: string): LobbyQueryParams | string {
     }
 }
 
-export class LobbyPublishCommand extends GeneralCommand {
-    constructor(client: DsBot) {
-        super(client, {
-            name: 'lobby',
-            description: 'Post information about the currently open lobby that matches your username or Battle.net link of the map (if provided).',
-            details: 'https://i.imgur.com/Alwc77z.png',
-            guildOnly: true,
-            argsType: 'single',
-            throttling: {
-                usages: 4,
-                duration: 60,
-            },
-            examples: [
-                '`.lobby battlenet:://starcraft/map/2/202155`',
-                '`.lobby MyUsername`',
-                '`.lobby ||||||||||||#1234`',
-            ],
-        });
-    }
+export default class LobbyPublishCommand extends SlashCommand {
+    // 4 uses / 60s per user, matching the old commando `throttling`.
+    private readonly throttle = new RateLimiter(4, 60 * 1000);
 
-    public async exec(msg: CommandoMessage, args: string) {
+    readonly data = new SlashCommandBuilder()
+        .setName('lobby')
+        .setDescription('Post the currently open lobby that matches your username or a Battle.net map link.')
+        .setContexts(InteractionContextType.Guild)
+        .addStringOption(opt => opt
+            .setName('query')
+            .setDescription('PlayerName, Player#1234, or battlenet://starcraft/map/<region>/<id>. Defaults to your name.')
+            .setRequired(false)
+        );
+
+    public async execute(ix: ChatInputCommandInteraction) {
+        if (this.throttle.isThrottled(ix.user.id)) {
+            await ix.reply({ content: `You're doing that too often. Please wait a moment before trying again.`, flags: MessageFlags.Ephemeral });
+            return;
+        }
+
+        const query = ix.options.getString('query') ?? '';
         let qparams: LobbyQueryParams;
-        if (args.length) {
-            const tmp = parseQuery(args);
-            if (typeof qparams === 'string') {
-                return msg.reply(qparams);
+        if (query.length) {
+            const tmp = parseQuery(query);
+            if (typeof tmp === 'string') {
+                await ix.reply({ content: tmp, flags: MessageFlags.Ephemeral });
+                return;
             }
             else {
                 qparams = tmp as LobbyQueryParams;
@@ -179,13 +178,16 @@ export class LobbyPublishCommand extends GeneralCommand {
         else {
             qparams = {
                 method: LobbyQueryMethod.PlayerName,
-                playerName: msg.author.username,
+                playerName: ix.user.username,
             };
-            if (msg.author.username !== msg.member.nickname) {
-                qparams.playerName = [
-                    msg.author.username,
-                    msg.member.nickname,
-                ];
+            if (ix.inGuild()) {
+                const nickname = (ix.member as GuildMember)?.nickname;
+                if (nickname && nickname !== ix.user.username) {
+                    qparams.playerName = [
+                        ix.user.username,
+                        nickname,
+                    ];
+                }
             }
         }
 
@@ -223,12 +225,18 @@ export class LobbyPublishCommand extends GeneralCommand {
             }
         }
 
-        const tmpMessage = await msg.channel.send(stripIndents`
+        /* the DB poll below can run up to ~10s, well past the 3s interaction ACK deadline,
+         * so defer first, then edit the deferred reply in place.
+         * Also keep in mids that the ephemeral flag is set on defer and can't be changed.
+         * This means it's impossible to send ephemeral errors, they will be non-ephemeral.
+         */
+        await ix.deferReply();
+        await ix.editReply(stripIndents`
             Looking for lobby which matches following criteria:
             > ${criteriaText}
-            Hold on.. if the lobby was just made public, it might take few seconds before it'll appear.`,
-            { disableMentions: 'all', reply: msg.author }
-        ) as Message;
+            Hold on.. if the lobby was just made public, it might take few seconds before it'll appear.`
+        );
+        const tmpMessage = await ix.fetchReply();
 
         let qb = this.conn.getCustomRepository(S2GameLobbyRepository)
             .createQueryBuilder('lobby')
@@ -297,18 +305,16 @@ export class LobbyPublishCommand extends GeneralCommand {
             results = await qb.getMany();
             if (results.length) {
                 await this.tasks.lreporter.bindMessageWithLobby(tmpMessage, results[0].id);
-                return [] as Message[];
+                return;
             }
             await sleep(1000);
         }
 
-        return tmpMessage.edit(stripIndents`
-            Couldn't find a public game lobby which meets requested criteria:
-            > ${criteriaText}
-            Try again?`
-        , {
-            // @ts-expect-error: it's handled correctly, but not covered by TS typings
-            reply: msg.author,
+        await ix.editReply({
+            content: stripIndents`
+                Couldn't find a public game lobby which meets requested criteria:
+                > ${criteriaText}
+                Try again?`,
         });
     }
 }
